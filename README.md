@@ -139,7 +139,7 @@ Pre-configured for the **Waveshare ESP32-P4-NANO** (16 MB Flash, 32 MB 200 MHz P
 | **Ethernet (IP101GRI)** | `MDC=31`, `MDIO=52`, `RST=51`, `Addr=1` (RMII: `28–30, 34–35, 49–50`) |
 | **ESP32-C6 (`esp-hosted` SDIO)** | `CLK=18`, `CMD=19`, `D0–D3=14–17`, `Reset=54` (4-bit Slot 1 @ 40 MHz) |
 | **MicroSD Card (SDMMC Slot 0)** | `CLK=43`, `CMD=44`, `D0–D3=39–42`, On-chip **LDO ch 4** (works alone or alongside USB as `/sd`) |
-| **USB High-Speed Host** | Native USB-A OTG port with **USB 2.0 Hub support** (up to **4 simultaneous USB drives** exposed at `/`, `/usb1`, `/usb2`, `/usb3` alongside `/sd`; use a **powered USB hub** for multiple spinning 2.5" HDDs) |
+| **USB High-Speed Host** | Native USB-A OTG port with **USB 2.0 Hub support** (up to **4 simultaneous USB drives** exposed at `/`, `/usb2`, `/usb3`, `/usb4` alongside `/sd`; use a **powered USB hub** for multiple spinning 2.5" HDDs) |
 
 ---
 

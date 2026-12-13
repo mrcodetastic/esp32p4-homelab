@@ -424,9 +424,9 @@ esp_err_t usb_storage_to_ff_path(const char *rel_path, char *out_buf, size_t out
         (strcmp(rel_path, "sd") == 0 || strncmp(rel_path, "sd/", 3) == 0 || strncmp(rel_path, "sd\\", 3) == 0)) {
         pdrv = s_sd_pdrv;
         rel_path += (rel_path[2] == '\0') ? 2 : 3;
-    } else if (strncmp(rel_path, "usb", 3) == 0 && rel_path[3] >= '0' && rel_path[3] < '0' + USB_MAX_DRIVES &&
+    } else if (strncmp(rel_path, "usb", 3) == 0 && rel_path[3] >= '1' && rel_path[3] <= '0' + USB_MAX_DRIVES &&
                (rel_path[4] == '\0' || rel_path[4] == '/' || rel_path[4] == '\\')) {
-        int s = rel_path[3] - '0';
+        int s = rel_path[3] - '1';
         if (s_usb[s].info.mounted) {
             pdrv = s_usb[s].pdrv;
             rel_path += (rel_path[4] == '\0') ? 4 : 5;

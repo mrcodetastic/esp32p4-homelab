@@ -197,8 +197,8 @@ static esp_err_t dav_propfind_handler(httpd_req_t *req)
                 usb_storage_info_t ui;
                 if (s != pslot && usb_storage_get_slot_info(s, &ui, false)) {
                     char vrel[16], vname[16];
-                    snprintf(vrel, sizeof(vrel), "/usb%d", s);
-                    snprintf(vname, sizeof(vname), "usb%d", s);
+                    snprintf(vrel, sizeof(vrel), "/usb%d", s + 1);
+                    snprintf(vname, sizeof(vname), "usb%d", s + 1);
                     send_prop_response(req, vrel, true, 0, 0, vname);
                 }
             }

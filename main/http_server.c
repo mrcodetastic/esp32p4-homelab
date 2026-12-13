@@ -279,7 +279,7 @@ static esp_err_t api_ls_handler(httpd_req_t *req)
                 char vitem[128];
                 snprintf(vitem, sizeof(vitem),
                          "%s{\"name\":\"usb%d\",\"is_dir\":true,\"size\":0,\"mtime\":0,\"mime\":\"inode/directory\"}",
-                         first ? "" : ",", s);
+                         first ? "" : ",", s + 1);
                 httpd_resp_sendstr_chunk(req, vitem);
                 first = false;
             }
