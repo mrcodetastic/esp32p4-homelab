@@ -59,7 +59,6 @@ void app_main(void)
     ESP_ERROR_CHECK(jf_scraper_init());
 #if CONFIG_COPYPARTY_ADBLOCK_ENABLE
     ESP_ERROR_CHECK(adblock_store_init());
-    ESP_ERROR_CHECK(adblock_dns_start());
 #endif
     ESP_ERROR_CHECK(usb_storage_init());
     ESP_ERROR_CHECK(sd_storage_init());
@@ -71,6 +70,9 @@ void app_main(void)
                  esp_err_to_name(wifi_err));
     }
 
+#if CONFIG_COPYPARTY_ADBLOCK_ENABLE
+    ESP_ERROR_CHECK(adblock_dns_start());
+#endif
     ESP_ERROR_CHECK(copyparty_httpd_start());
 #if CONFIG_COPYPARTY_JELLYFIN_ENABLE
     ESP_ERROR_CHECK(jf_discovery_start());
