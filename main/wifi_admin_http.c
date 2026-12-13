@@ -17,6 +17,7 @@
 
 #include "mime_types.h"
 #include "net_manager.h"
+#include "usb_storage.h"
 #include "wifi_config.h"
 #include "wifi_manager.h"
 
@@ -540,6 +541,105 @@ static esp_err_t wifi_reset_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true,\"resetting\":true}");
 }
 
+/* ---------- GET /api/admin/volumes (Authenticated) ---------- */
+static esp_err_t admin_volumes_handler(httpd_req_t *req)
+{
+    if (!is_authenticated(req)) {
+        return send_json_err(req, "401 Unauthorized", "Authentication required");
+    }
+    storage_vol_info_t vols[6];
+    int n = storage_get_all_volumes(vols, 6, true);
+    char cfg_vol[16] = {0};
+    storage_get_config_vol_name(cfg_vol, sizeof(cfg_vol));
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "ok", true);
+    cJSON_AddStringToObject(root, "config_vol", cfg_vol);
+    cJSON *arr = cJSON_AddArrayToObject(root, "volumes");
+    for (int i = 0; i < n; i++) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", vols[i].mount_name);
+        cJSON_AddBoolToObject(o, "is_sd", vols[i].is_sd);
+        cJSON_AddBoolToObject(o, "mounted", vols[i].mounted);
+        cJSON_AddBoolToObject(o, "ejected", vols[i].ejected);
+        cJSON_AddStringToObject(o, "label", vols[i].label);
+        cJSON_AddStringToObject(o, "fs_type", vols[i].fs_type);
+        cJSON_AddStringToObject(o, "product", vols[i].product);
+        cJSON_AddNumberToObject(o, "total_bytes", (double)vols[i].total_bytes);
+        cJSON_AddNumberToObject(o, "free_bytes", (double)vols[i].free_bytes);
+        cJSON_AddItemToArray(arr, o);
+    }
+
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!json) {
+        return send_json_err(req, "500 Internal Server Error", "OOM");
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_sendstr(req, json);
+    free(json);
+    return r;
+}
+
+/* ---------- POST /api/admin/eject (Authenticated) ---------- */
+static esp_err_t admin_eject_handler(httpd_req_t *req)
+{
+    if (!is_authenticated(req)) {
+        return send_json_err(req, "401 Unauthorized", "Authentication required");
+    }
+    char *body = read_body(req, 256);
+    if (!body) {
+        return send_json_err(req, "400 Bad Request", "Invalid request body");
+    }
+    cJSON *root = cJSON_Parse(body);
+    free(body);
+    cJSON *j_vol = root ? cJSON_GetObjectItem(root, "volume") : NULL;
+    if (!cJSON_IsString(j_vol) || !j_vol->valuestring[0]) {
+        cJSON_Delete(root);
+        return send_json_err(req, "400 Bad Request", "Missing volume name");
+    }
+    char vol[16];
+    strlcpy(vol, j_vol->valuestring, sizeof(vol));
+    cJSON_Delete(root);
+
+    esp_err_t err = storage_eject_volume(vol);
+    if (err != ESP_OK) {
+        return send_json_err(req, "400 Bad Request", "Failed to eject volume");
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+/* ---------- POST /api/admin/remount (Authenticated) ---------- */
+static esp_err_t admin_remount_handler(httpd_req_t *req)
+{
+    if (!is_authenticated(req)) {
+        return send_json_err(req, "401 Unauthorized", "Authentication required");
+    }
+    char *body = read_body(req, 256);
+    if (!body) {
+        return send_json_err(req, "400 Bad Request", "Invalid request body");
+    }
+    cJSON *root = cJSON_Parse(body);
+    free(body);
+    cJSON *j_vol = root ? cJSON_GetObjectItem(root, "volume") : NULL;
+    if (!cJSON_IsString(j_vol) || !j_vol->valuestring[0]) {
+        cJSON_Delete(root);
+        return send_json_err(req, "400 Bad Request", "Missing volume name");
+    }
+    char vol[16];
+    strlcpy(vol, j_vol->valuestring, sizeof(vol));
+    cJSON_Delete(root);
+
+    esp_err_t err = storage_remount_volume(vol);
+    if (err != ESP_OK) {
+        return send_json_err(req, "400 Bad Request", "Failed to remount volume (is card/drive inserted?)");
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 esp_err_t wifi_admin_register_handlers(httpd_handle_t server)
 {
     s_auth_lock = xSemaphoreCreateMutex();
@@ -554,6 +654,9 @@ esp_err_t wifi_admin_register_handlers(httpd_handle_t server)
         { .uri = "/api/wifi/save",                .method = HTTP_POST, .handler = wifi_save_handler },
         { .uri = "/api/wifi/password",            .method = HTTP_POST, .handler = wifi_password_handler },
         { .uri = "/api/wifi/reset",               .method = HTTP_POST, .handler = wifi_reset_handler },
+        { .uri = "/api/admin/volumes",            .method = HTTP_GET,  .handler = admin_volumes_handler },
+        { .uri = "/api/admin/eject",              .method = HTTP_POST, .handler = admin_eject_handler },
+        { .uri = "/api/admin/remount",            .method = HTTP_POST, .handler = admin_remount_handler },
     };
 
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {

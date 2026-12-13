@@ -722,17 +722,6 @@ static esp_err_t api_delete_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, resp);
 }
 
-/* ---------- POST /api/eject ---------- */
-static esp_err_t api_eject_handler(httpd_req_t *req)
-{
-    esp_err_t err = usb_storage_eject();
-    if (err != ESP_OK) {
-        return send_json_error(req, "500 Internal Server Error", "Eject failed");
-    }
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_sendstr(req, "{\"ok\":true}");
-}
-
 static esp_err_t api_jf_rescan_handler(httpd_req_t *req)
 {
     jf_catalog_trigger_scan();
@@ -993,7 +982,7 @@ esp_err_t copyparty_httpd_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = CONFIG_COPYPARTY_HTTP_PORT;
     cfg.max_open_sockets = 8;
-    cfg.max_uri_handlers = 54;
+    cfg.max_uri_handlers = 56;
     cfg.stack_size = 16384;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 15;
@@ -1010,7 +999,6 @@ esp_err_t copyparty_httpd_start(void)
         { .uri = "/api/mkdir",         .method = HTTP_POST,   .handler = api_mkdir_handler },
         { .uri = "/api/rename",        .method = HTTP_POST,   .handler = api_rename_handler },
         { .uri = "/api/delete",        .method = HTTP_POST,   .handler = api_delete_handler },
-        { .uri = "/api/eject",           .method = HTTP_POST,   .handler = api_eject_handler },
         { .uri = "/api/jellyfin/rescan", .method = HTTP_POST,   .handler = api_jf_rescan_handler },
         { .uri = "/api/upload/init",   .method = HTTP_POST,   .handler = upload_handler_init },
         { .uri = "/api/upload/chunk",  .method = HTTP_PUT,    .handler = upload_handler_chunk },

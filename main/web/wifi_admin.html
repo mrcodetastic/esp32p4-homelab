@@ -167,6 +167,16 @@ button.danger:hover{background:#3b1d22}
     </div>
 
     <div class="card">
+      <h2>Storage Drives (Eject &amp; Remount)</h2>
+      <div id="vol-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+        <div style="opacity:.7;font-size:13px">Loading volumes...</div>
+      </div>
+      <div class="actions">
+        <button id="btn-vol-refresh">↻ Refresh Drives</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Admin Password &amp; Recovery</h2>
       <div class="row">
         <div>
@@ -240,6 +250,66 @@ button.danger:hover{background:#3b1d22}
     $('st-cap').textContent = s.captive_active ? (s.fallback_ap ? 'Fallback Setup' : 'Active') : 'Off';
 
     updateVisibility();
+    loadVolumes();
+  }
+
+  function fmtBytes(b) {
+    if (!b) return '0 B';
+    const u = ['B','KB','MB','GB','TB'];
+    let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+    return (i ? b.toFixed(1) : b) + ' ' + u[i];
+  }
+
+  async function loadVolumes() {
+    const box = $('vol-list');
+    try {
+      const r = await fetch('/api/admin/volumes');
+      if (r.status === 401) return;
+      const d = await r.json();
+      if (!d.ok) { box.innerHTML = `<div style="opacity:.7">${d.error || 'Failed'}</div>`; return; }
+      if (!d.volumes || !d.volumes.length) {
+        box.innerHTML = '<div style="opacity:.7;font-size:13px">No drives detected.</div>';
+        return;
+      }
+      box.innerHTML = d.volumes.map(v => {
+        const cfgTag = (d.config_vol && d.config_vol === v.name) ? ' <span style="background:#f59e0b;color:#111;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600">CONFIG</span>' : '';
+        const st = v.mounted
+          ? `<span style="color:#4ade80">● Mounted</span> · ${v.fs_type || ''} · ${fmtBytes(v.free_bytes)} free / ${fmtBytes(v.total_bytes)}`
+          : (v.ejected ? '<span style="color:#fbbf24">● Safely Ejected</span>' : '<span style="opacity:.65">○ Not Mounted</span>');
+        const btn = v.mounted
+          ? `<button class="danger" data-act="eject" data-vol="${v.name}">⏏ Eject</button>`
+          : `<button data-act="remount" data-vol="${v.name}">🔌 ${v.is_sd && !v.ejected ? 'Mount' : 'Remount'}</button>`;
+        const label = v.label ? ` (${v.label})` : '';
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid rgba(255,255,255,.1);border-radius:8px">
+          <div>
+            <div style="font-weight:600">/${v.name}${label}${cfgTag}</div>
+            <div style="font-size:12px;opacity:.85">${st}</div>
+          </div>
+          <div>${btn}</div>
+        </div>`;
+      }).join('');
+      box.querySelectorAll('button[data-act]').forEach(btn => {
+        btn.onclick = async () => {
+          const act = btn.dataset.act, vol = btn.dataset.vol;
+          if (act === 'eject' && !confirm(`Safely unmount /${vol}?`)) return;
+          btn.disabled = true;
+          const res = await fetch(`/api/admin/${act}`, {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ volume: vol })
+          });
+          const j = await res.json();
+          if (j.ok) {
+            showMsg(`/${vol}: ${act === 'eject' ? 'safely ejected' : 'remount requested'}.`, 'ok');
+            setTimeout(loadVolumes, 700);
+          } else {
+            showMsg(j.error || `${act} failed`, 'err');
+            btn.disabled = false;
+          }
+        };
+      });
+    } catch (e) {
+      box.innerHTML = `<div style="opacity:.7;font-size:13px">${e.message}</div>`;
+    }
   }
 
   $('login-form').onsubmit = async ev => {
@@ -265,6 +335,7 @@ button.danger:hover{background:#3b1d22}
 
   $('mode').onchange = updateVisibility;
   $('btn-refresh').onclick = loadConfig;
+  $('btn-vol-refresh').onclick = loadVolumes;
 
   $('btn-scan').onclick = async () => {
     const list = $('scan-list');

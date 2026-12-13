@@ -30,6 +30,7 @@ typedef enum {
     USB_MSG_CONNECTED,
     USB_MSG_DISCONNECTED,
     USB_MSG_EJECT_SLOT,
+    USB_MSG_REMOUNT_SLOT,
 } usb_msg_id_t;
 
 typedef struct {
@@ -64,6 +65,7 @@ static sdmmc_card_t *s_sd_card = NULL;
 static sd_pwr_ctrl_handle_t s_sd_ldo = NULL;
 static sd_storage_info_t s_sd_info = {0};
 static uint8_t s_sd_pdrv = 0;
+static bool s_sd_ejected = false;
 
 static usb_storage_mount_cb_t s_mount_cb = NULL;
 
@@ -172,6 +174,58 @@ static void unmount_usb_slot(int slot, bool mark_ejected)
         ESP_LOGI(TAG, "USB%d %s", slot, mark_ejected ? "safely ejected" : "unmounted");
         if (s_mount_cb) s_mount_cb(false);
     }
+}
+
+static void remount_usb_slot(int slot)
+{
+    if (slot < 0 || slot >= STORAGE_MAX_USB_DEVS) return;
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_usb[slot].mounted || !s_usb[slot].msc_dev) {
+        xSemaphoreGive(s_lock);
+        return;
+    }
+    msc_host_device_handle_t dev = s_usb[slot].msc_dev;
+    xSemaphoreGive(s_lock);
+
+    BYTE expected_pdrv = 0;
+    if (ff_diskio_get_drive(&expected_pdrv) != ESP_OK) {
+        ESP_LOGE(TAG, "No free FatFs drive slots to remount /usb%d", slot);
+        return;
+    }
+
+    char mnt_path[16];
+    snprintf(mnt_path, sizeof(mnt_path), "%s%d", USB_MOUNT_POINT, slot);
+
+    const esp_vfs_fat_mount_config_t mount_cfg = {
+        .format_if_mount_failed = false,
+        .max_files = 12,
+        .allocation_unit_size = 0,
+    };
+
+    msc_host_vfs_handle_t vfs = NULL;
+    esp_err_t err = msc_host_vfs_register(dev, mnt_path, &mount_cfg, &vfs);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to remount %s (err=0x%x %s)", mnt_path, (unsigned)err, esp_err_to_name(err));
+        return;
+    }
+
+    ensure_media_dir(expected_pdrv);
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    usb_slot_t *u = &s_usb[slot];
+    u->mounted = true;
+    u->ejected = false;
+    u->pdrv = expected_pdrv;
+    u->vfs_handle = vfs;
+    refresh_pdrv_stats(u->pdrv, u->sector_size ? u->sector_size : 512,
+                       u->fs_type, sizeof(u->fs_type),
+                       u->label, sizeof(u->label),
+                       &u->total_bytes, &u->free_bytes);
+    xSemaphoreGive(s_lock);
+
+    ESP_LOGI(TAG, "Remounted %s (%u:)", mnt_path, (unsigned)expected_pdrv);
+    if (s_mount_cb) s_mount_cb(true);
 }
 
 static void mount_new_device(uint8_t dev_addr)
@@ -288,6 +342,8 @@ static void usb_storage_task(void *arg)
                 }
             } else if (msg.id == USB_MSG_EJECT_SLOT) {
                 unmount_usb_slot(msg.slot, true);
+            } else if (msg.id == USB_MSG_REMOUNT_SLOT) {
+                remount_usb_slot(msg.slot);
             }
         }
     }
@@ -377,6 +433,7 @@ esp_err_t sd_storage_init(void)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     memset(&s_sd_info, 0, sizeof(s_sd_info));
     s_sd_info.mounted = true;
+    s_sd_ejected = false;
     strlcpy(s_sd_info.name, s_sd_card->cid.name, sizeof(s_sd_info.name));
     refresh_pdrv_stats(s_sd_pdrv, 512, s_sd_info.fs_type, sizeof(s_sd_info.fs_type),
                        s_sd_info.label, sizeof(s_sd_info.label),
@@ -477,9 +534,17 @@ esp_err_t sd_storage_eject(void)
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_sd_info.mounted = false;
+    s_sd_ejected = true;
     xSemaphoreGive(s_lock);
     if (s_mount_cb) s_mount_cb(false);
     return err;
+}
+
+esp_err_t sd_storage_remount(void)
+{
+    if (sd_storage_is_mounted()) return ESP_OK;
+    sd_storage_init();
+    return sd_storage_is_mounted() ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
 int storage_get_volumes(storage_vol_info_t *out, int max_vols, bool refresh_space)
@@ -532,6 +597,58 @@ int storage_get_volumes(storage_vol_info_t *out, int max_vols, bool refresh_spac
     return cnt;
 }
 
+int storage_get_all_volumes(storage_vol_info_t *out, int max_vols, bool refresh_space)
+{
+    if (!out || max_vols <= 0) return 0;
+    int cnt = 0;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (cnt < max_vols) {
+        if (refresh_space && s_sd_info.mounted) {
+            refresh_pdrv_stats(s_sd_pdrv, 512, s_sd_info.fs_type, sizeof(s_sd_info.fs_type),
+                               s_sd_info.label, sizeof(s_sd_info.label),
+                               &s_sd_info.total_bytes, &s_sd_info.free_bytes);
+        }
+        storage_vol_info_t *v = &out[cnt++];
+        memset(v, 0, sizeof(*v));
+        v->mounted = s_sd_info.mounted;
+        v->is_sd = true;
+        v->ejected = s_sd_ejected;
+        v->pdrv = s_sd_pdrv;
+        strlcpy(v->mount_name, "sd", sizeof(v->mount_name));
+        strlcpy(v->fs_type, s_sd_info.fs_type, sizeof(v->fs_type));
+        strlcpy(v->label, s_sd_info.label, sizeof(v->label));
+        strlcpy(v->product, s_sd_info.name[0] ? s_sd_info.name : "MicroSD Slot", sizeof(v->product));
+        v->sector_size = 512;
+        v->total_bytes = s_sd_info.total_bytes;
+        v->free_bytes = s_sd_info.free_bytes;
+    }
+    for (int i = 0; i < STORAGE_MAX_USB_DEVS && cnt < max_vols; i++) {
+        if (!s_usb[i].mounted && !s_usb[i].ejected) continue;
+        if (refresh_space && s_usb[i].mounted) {
+            refresh_pdrv_stats(s_usb[i].pdrv, s_usb[i].sector_size,
+                               s_usb[i].fs_type, sizeof(s_usb[i].fs_type),
+                               s_usb[i].label, sizeof(s_usb[i].label),
+                               &s_usb[i].total_bytes, &s_usb[i].free_bytes);
+        }
+        storage_vol_info_t *v = &out[cnt++];
+        memset(v, 0, sizeof(*v));
+        v->mounted = s_usb[i].mounted;
+        v->is_sd = false;
+        v->ejected = s_usb[i].ejected;
+        v->usb_addr = s_usb[i].usb_addr;
+        v->pdrv = s_usb[i].pdrv;
+        snprintf(v->mount_name, sizeof(v->mount_name), "usb%d", i);
+        strlcpy(v->fs_type, s_usb[i].fs_type, sizeof(v->fs_type));
+        strlcpy(v->label, s_usb[i].label, sizeof(v->label));
+        strlcpy(v->product, s_usb[i].product, sizeof(v->product));
+        v->sector_size = s_usb[i].sector_size;
+        v->total_bytes = s_usb[i].total_bytes;
+        v->free_bytes = s_usb[i].free_bytes;
+    }
+    xSemaphoreGive(s_lock);
+    return cnt;
+}
+
 esp_err_t storage_eject_volume(const char *mount_name)
 {
     if (!mount_name) return ESP_ERR_INVALID_ARG;
@@ -539,6 +656,25 @@ esp_err_t storage_eject_volume(const char *mount_name)
     if (strncasecmp(mount_name, "usb", 3) == 0 && mount_name[3] >= '0' && mount_name[3] <= '3') {
         if (!s_queue) return ESP_ERR_INVALID_STATE;
         usb_msg_t msg = { .id = USB_MSG_EJECT_SLOT, .slot = mount_name[3] - '0' };
+        return (xQueueSend(s_queue, &msg, pdMS_TO_TICKS(500)) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t storage_remount_volume(const char *mount_name)
+{
+    if (!mount_name) return ESP_ERR_INVALID_ARG;
+    if (strcasecmp(mount_name, "sd") == 0) return sd_storage_remount();
+    if (strncasecmp(mount_name, "usb", 3) == 0 && mount_name[3] >= '0' && mount_name[3] <= '3') {
+        int slot = mount_name[3] - '0';
+        if (!s_queue) return ESP_ERR_INVALID_STATE;
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        bool can_remount = (!s_usb[slot].mounted && s_usb[slot].msc_dev != NULL);
+        bool already = s_usb[slot].mounted;
+        xSemaphoreGive(s_lock);
+        if (already) return ESP_OK;
+        if (!can_remount) return ESP_ERR_NOT_FOUND;
+        usb_msg_t msg = { .id = USB_MSG_REMOUNT_SLOT, .slot = slot };
         return (xQueueSend(s_queue, &msg, pdMS_TO_TICKS(500)) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
     }
     return ESP_ERR_NOT_FOUND;

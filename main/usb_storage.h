@@ -59,6 +59,7 @@ esp_err_t sd_storage_init(void);
 bool sd_storage_is_mounted(void);
 void sd_storage_get_info(sd_storage_info_t *out, bool refresh_space);
 esp_err_t sd_storage_eject(void);
+esp_err_t sd_storage_remount(void);
 
 bool storage_has_both_mounted(void);
 char storage_get_primary_drive_char(void);
@@ -70,9 +71,19 @@ void usb_storage_register_mount_cb(usb_storage_mount_cb_t cb);
 int storage_get_volumes(storage_vol_info_t *out, int max_vols, bool refresh_space);
 
 /**
+ * @brief Get all known volumes including ejected USB drives and the SD slot.
+ */
+int storage_get_all_volumes(storage_vol_info_t *out, int max_vols, bool refresh_space);
+
+/**
  * @brief Safely eject a specific volume by mount_name ("usb0".."usb3", "sd").
  */
 esp_err_t storage_eject_volume(const char *mount_name);
+
+/**
+ * @brief Remount a previously ejected volume (or newly inserted SD card) by mount_name.
+ */
+esp_err_t storage_remount_volume(const char *mount_name);
 
 /**
  * @brief Deterministic Config Volume Priority:
