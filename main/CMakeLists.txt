@@ -10,6 +10,15 @@ idf_component_register(
         "mime_types.c"
         "upload_up2k.c"
         "http_server.c"
+        "jf_config.c"
+        "jf_probe.c"
+        "jf_catalog.c"
+        "jf_scraper.c"
+        "jf_discovery.c"
+        "jf_server.c"
+        "adblock_store.c"
+        "adblock_dns.c"
+        "adblock_http.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
@@ -18,6 +27,8 @@ idf_component_register(
         esp_netif
         esp_event
         esp_http_server
+        esp_http_client
+        mbedtls
         esp_timer
         driver
         fatfs
@@ -29,4 +40,5 @@ idf_component_register(
     EMBED_FILES
         "web/index.html.gz"
         "web/wifi_admin.html.gz"
+        "web/adblock.html.gz"
 )

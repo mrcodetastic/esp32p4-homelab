@@ -6,12 +6,30 @@
 #include "esp_log.h"
 #include "nvs_flash.h"
 
+#include "adblock_dns.h"
+#include "adblock_store.h"
 #include "http_server.h"
+#include "jf_catalog.h"
+#include "jf_discovery.h"
+#include "jf_scraper.h"
+#include "jf_server.h"
 #include "net_manager.h"
 #include "usb_storage.h"
 #include "wifi_manager.h"
 
 static const char *TAG = "copyparty";
+
+static void on_usb_mount_change(bool mounted)
+{
+    if (mounted) {
+        jf_catalog_trigger_scan();
+#if CONFIG_COPYPARTY_ADBLOCK_ENABLE
+        adblock_store_on_usb_mount();
+#endif
+    } else {
+        jf_catalog_clear();
+    }
+}
 
 void app_main(void)
 {
@@ -33,6 +51,13 @@ void app_main(void)
     ESP_LOGI(TAG, "  Wi-Fi Admin URL: %s", CONFIG_COPYPARTY_WIFI_ADMIN_URL);
     ESP_LOGI(TAG, "==========================================");
 
+    usb_storage_register_mount_cb(on_usb_mount_change);
+    ESP_ERROR_CHECK(jf_catalog_init());
+    ESP_ERROR_CHECK(jf_scraper_init());
+#if CONFIG_COPYPARTY_ADBLOCK_ENABLE
+    ESP_ERROR_CHECK(adblock_store_init());
+    ESP_ERROR_CHECK(adblock_dns_start());
+#endif
     ESP_ERROR_CHECK(usb_storage_init());
     ESP_ERROR_CHECK(net_manager_init());
 
@@ -43,4 +68,8 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(copyparty_httpd_start());
+#if CONFIG_COPYPARTY_JELLYFIN_ENABLE
+    ESP_ERROR_CHECK(jf_discovery_start());
+    ESP_ERROR_CHECK(jf_server_start());
+#endif
 }

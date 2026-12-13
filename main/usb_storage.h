@@ -42,6 +42,13 @@ void usb_storage_get_info(usb_storage_info_t *out, bool refresh_space);
  */
 esp_err_t usb_storage_eject(void);
 
+typedef void (*usb_storage_mount_cb_t)(bool mounted);
+
+/**
+ * @brief Register a callback invoked when USB storage mounts or unmounts.
+ */
+void usb_storage_register_mount_cb(usb_storage_mount_cb_t cb);
+
 /**
  * @brief Convert a relative web path (e.g. "/movies/demo.mkv") to a FatFs drive path ("0:/movies/demo.mkv").
  *        Rejects path traversal ("..").

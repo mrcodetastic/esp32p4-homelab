@@ -127,4 +127,46 @@ menu "ESP32-P4 Copyparty Configuration"
                 back to defaults and launch the Setup AP. (Avoid GPIO 35 on ESP32-P4-NANO as it is Ethernet TXD1.)
     endmenu
 
+    menu "Jellyfin Media Server"
+        config COPYPARTY_JELLYFIN_ENABLE
+            bool "Enable Jellyfin-compatible Direct Play Media Server"
+            default y
+            help
+                Runs a lightweight Jellyfin-compatible server alongside Copyparty for Roku & Android clients.
+
+        config COPYPARTY_JELLYFIN_PORT
+            int "Jellyfin HTTP Port"
+            depends on COPYPARTY_JELLYFIN_ENABLE
+            default 8096
+            range 1 65535
+
+        config COPYPARTY_JELLYFIN_SERVER_NAME
+            string "Default Jellyfin Server Name"
+            depends on COPYPARTY_JELLYFIN_ENABLE
+            default "ESP32-P4 Jellyfin"
+    endmenu
+
+    menu "AdBlocker DNS Sinkhole"
+        config COPYPARTY_ADBLOCK_ENABLE
+            bool "Enable AdBlocker DNS Sinkhole (UDP port 53)"
+            default y
+            help
+                Runs a high-speed PSRAM DNS sinkhole alongside Copyparty and Jellyfin.
+
+        config COPYPARTY_ADBLOCK_URL
+            string "AdBlocker Configuration URL Path"
+            depends on COPYPARTY_ADBLOCK_ENABLE
+            default "/adblock"
+
+        config COPYPARTY_ADBLOCK_DNS1
+            string "Default Upstream DNS 1"
+            depends on COPYPARTY_ADBLOCK_ENABLE
+            default "1.1.1.1"
+
+        config COPYPARTY_ADBLOCK_DNS2
+            string "Default Upstream DNS 2"
+            depends on COPYPARTY_ADBLOCK_ENABLE
+            default "8.8.8.8"
+    endmenu
+
 endmenu

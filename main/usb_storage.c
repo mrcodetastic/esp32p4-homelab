@@ -37,6 +37,25 @@ static SemaphoreHandle_t s_lock = NULL;
 static msc_host_device_handle_t s_msc_dev = NULL;
 static msc_host_vfs_handle_t s_vfs_handle = NULL;
 static usb_storage_info_t s_info = {0};
+static usb_storage_mount_cb_t s_mount_cb = NULL;
+
+static void ensure_mandatory_dirs(void)
+{
+    static const char *const dirs[] = {
+        "0:/media",
+        "0:/media/movies",
+        "0:/media/tv",
+        "0:/config",
+        "0:/cache",
+        "0:/cache/images",
+    };
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+        FRESULT fr = f_mkdir(dirs[i]);
+        if (fr != FR_OK && fr != FR_EXIST) {
+            ESP_LOGW(TAG, "f_mkdir(%s) failed: %d", dirs[i], fr);
+        }
+    }
+}
 
 static const char *fs_type_to_str(BYTE fs_type)
 {
@@ -137,6 +156,9 @@ static void unmount_current_device(bool mark_ejected)
 
     if (was_mounted) {
         ESP_LOGI(TAG, "USB drive %s", mark_ejected ? "safely ejected" : "unmounted");
+        if (s_mount_cb) {
+            s_mount_cb(false);
+        }
     }
 }
 
@@ -185,6 +207,8 @@ static void mount_new_device(uint8_t dev_addr)
     s_msc_dev = dev;
     s_vfs_handle = vfs;
 
+    ensure_mandatory_dirs();
+
     xSemaphoreTake(s_lock, portMAX_DELAY);
     memset(&s_info, 0, sizeof(s_info));
     s_info.mounted = true;
@@ -205,6 +229,10 @@ static void mount_new_device(uint8_t dev_addr)
              snap.label,
              (double)snap.free_bytes / (1024.0 * 1024.0 * 1024.0),
              (double)snap.total_bytes / (1024.0 * 1024.0 * 1024.0));
+
+    if (s_mount_cb) {
+        s_mount_cb(true);
+    }
 }
 
 static void usb_host_daemon_task(void *arg)
@@ -321,6 +349,11 @@ esp_err_t usb_storage_eject(void)
     }
     usb_msg_t msg = {.id = USB_MSG_EJECT};
     return (xQueueSend(s_queue, &msg, pdMS_TO_TICKS(500)) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+void usb_storage_register_mount_cb(usb_storage_mount_cb_t cb)
+{
+    s_mount_cb = cb;
 }
 
 esp_err_t usb_storage_to_ff_path(const char *rel_path, char *out_buf, size_t out_len)

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AdBlocker // esp32-p4</title>
+<style>
+:root{
+  --bg:#121318;--bg2:#1a1c24;--bg3:#232633;--bd:#2e3244;
+  --fg:#e6e8f0;--fg2:#9aa0b8;--acc:#f5a623;--acc2:#4cc9f0;
+  --ok:#4ade80;--err:#f87171;--warn:#fbbf24;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--sans)}
+header{background:var(--bg2);border-bottom:1px solid var(--bd);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.brand{font-family:var(--mono);font-weight:700;font-size:16px;display:flex;align-items:center;gap:8px}
+.tag{background:var(--acc2);color:#111;padding:2px 7px;border-radius:4px;font-size:11px}
+main{max-width:1180px;margin:18px auto;padding:0 16px 60px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--bg2);border:1px solid var(--bd);border-radius:8px;padding:12px;font-family:var(--mono)}
+.stat .k{color:var(--fg2);font-size:11px}
+.stat .v{font-size:20px;font-weight:700;margin-top:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--bg2);border:1px solid var(--bd);border-radius:8px;padding:14px;margin-bottom:14px}
+h2{margin:0 0 10px;font-size:14px;font-family:var(--mono);color:var(--acc)}
+label{display:block;font-size:12px;color:var(--fg2);margin:8px 0 4px}
+input[type=text]{width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--fg);border-radius:6px;padding:7px 10px;font:inherit;outline:none}
+input:focus{border-color:var(--acc2)}
+button{background:var(--bg3);border:1px solid var(--bd);color:var(--fg);padding:6px 11px;border-radius:6px;cursor:pointer;font:inherit}
+button:hover{background:#2d3142}
+button.primary{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+button.danger{color:var(--err);border-color:#5b2b32}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:140px;overflow-y:auto}
+.chip{background:var(--bg3);border:1px solid var(--bd);border-radius:14px;padding:3px 9px;font-family:var(--mono);font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.chip b{cursor:pointer;color:var(--err)}
+table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px}
+th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--bd)}
+th{color:var(--fg2);background:var(--bg3)}
+.act-BLOCKED,.act-CUSTOM_BLK{color:var(--err);font-weight:700}
+.act-CACHED{color:var(--acc2)}
+.act-ALLOWED{color:var(--ok)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span>🛡️ AdBlocker</span><span class="tag">ESP32-P4 DNS</span></div>
+  <div class="row" style="margin:0">
+    <a href="/"><button>← Files (Copyparty)</button></a>
+    <a href="/wifi-admin"><button>Wi-Fi Admin</button></a>
+  </div>
+</header>
+<main>
+  <div class="stats">
+    <div class="stat"><div class="k">STATUS</div><div class="v" id="st-en">—</div></div>
+    <div class="stat"><div class="k">BLOCKED DOMAINS</div><div class="v" id="st-dom">—</div></div>
+    <div class="stat"><div class="k">TOTAL QUERIES</div><div class="v" id="st-tot">—</div></div>
+    <div class="stat"><div class="k">BLOCKED QUERIES</div><div class="v" id="st-blk" style="color:var(--err)">—</div></div>
+    <div class="stat"><div class="k">CACHED HITS</div><div class="v" id="st-cac" style="color:var(--acc2)">—</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Controls &amp; Domain Check</h2>
+    <div class="row">
+      <button class="primary" id="btn-toggle">Toggle</button>
+      <button onclick="ctrl({action:'pause',seconds:300})">⏸ Pause 5m</button>
+      <button onclick="ctrl({action:'pause',seconds:1800})">⏸ Pause 30m</button>
+      <button onclick="ctrl({action:'reload'})" id="btn-reload">↻ Reload Lists</button>
+      <button onclick="ctrl({action:'clear_cache'})">🧹 Clear DNS Cache</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <input type="text" id="chk-dom" placeholder="Check domain (e.g. ads.google.com)" style="max-width:340px">
+      <button id="btn-chk">Check</button>
+      <span id="chk-res" style="font-family:var(--mono);font-size:12px"></span>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Upstream DNS &amp; Blocklist URLs</h2>
+      <label>Upstream DNS 1</label><input type="text" id="dns1">
+      <label>Upstream DNS 2</label><input type="text" id="dns2">
+      <label>Blocklist URL 1</label><input type="text" id="u0">
+      <label>Blocklist URL 2</label><input type="text" id="u1">
+      <label>Blocklist URL 3</label><input type="text" id="u2">
+      <div class="row"><button class="primary" id="btn-save">💾 Save Settings</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Custom Block &amp; Allow Lists</h2>
+      <div class="row">
+        <input type="text" id="cust-dom" placeholder="example.com" style="flex:1">
+        <button class="danger" onclick="addCust(false)">+ Block</button>
+        <button onclick="addCust(true)">+ Allow</button>
+      </div>
+      <label>Custom Blacklist</label>
+      <div class="chips" id="bl-chips"></div>
+      <label>Custom Whitelist</label>
+      <div class="chips" id="wl-chips"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Live DNS Query Log (Last 100)</h2>
+    <div style="overflow-x:auto">
+      <table><thead><tr><th>Client IP</th><th>Domain</th><th>Action</th><th>Quick</th></tr></thead>
+      <tbody id="log-body"></tbody></table>
+    </div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let curEnabled = true;
+
+async function ctrl(payload) {
+  await fetch('/api/adblock/control', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json','X-AdBlocker':'1'},
+    body: JSON.stringify(payload)
+  });
+  refresh();
+}
+
+async function addCust(isAllow) {
+  const d = $('cust-dom').value.trim();
+  if (!d) return;
+  $('cust-dom').value = '';
+  await ctrl({ action: isAllow ? 'add_allow' : 'add_block', domain: d });
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch('/api/adblock/status')).json();
+    curEnabled = s.enabled;
+    $('st-en').textContent = s.pause_remaining_s > 0 ? `PAUSED (${s.pause_remaining_s}s)` : (s.enabled ? 'ACTIVE' : 'DISABLED');
+    $('st-en').style.color = s.blocking_active ? 'var(--ok)' : 'var(--warn)';
+    $('btn-toggle').textContent = s.enabled ? 'Disable Blocking' : 'Enable Blocking';
+    $('st-dom').textContent = s.downloading ? 'Updating...' : s.domain_count.toLocaleString();
+    $('st-tot').textContent = s.total_queries.toLocaleString();
+    $('st-blk').textContent = s.blocked_queries.toLocaleString();
+    $('st-cac').textContent = s.cached_queries.toLocaleString();
+
+    if (document.activeElement.tagName !== 'INPUT') {
+      $('dns1').value = s.dns1 || '';
+      $('dns2').value = s.dns2 || '';
+      $('u0').value = (s.list_urls && s.list_urls[0]) || '';
+      $('u1').value = (s.list_urls && s.list_urls[1]) || '';
+      $('u2').value = (s.list_urls && s.list_urls[2]) || '';
+    }
+
+    $('bl-chips').innerHTML = (s.blacklist || []).map(d =>
+      `<span class="chip">${d}<b onclick="ctrl({action:'del_block',domain:'${d}'})">×</b></span>`).join('');
+    $('wl-chips').innerHTML = (s.whitelist || []).map(d =>
+      `<span class="chip">${d}<b onclick="ctrl({action:'del_allow',domain:'${d}'})">×</b></span>`).join('');
+
+    const lg = await (await fetch('/api/adblock/log')).json();
+    $('log-body').innerHTML = (lg.entries || []).slice(0, 40).map(e =>
+      `<tr><td>${e.ip}</td><td>${e.domain}</td><td class="act-${e.action}">${e.action}</td>
+      <td><button style="padding:1px 6px;font-size:11px" onclick="ctrl({action:'add_block',domain:'${e.domain}'})">Block</button>
+      <button style="padding:1px 6px;font-size:11px" onclick="ctrl({action:'add_allow',domain:'${e.domain}'})">Allow</button></td></tr>`).join('');
+  } catch (_) {}
+}
+
+$('btn-toggle').onclick = () => ctrl({ action: curEnabled ? 'disable' : 'enable' });
+$('btn-save').onclick = () => ctrl({
+  action: 'save_config', dns1: $('dns1').value.trim(), dns2: $('dns2').value.trim(),
+  list_urls: [$('u0').value.trim(), $('u1').value.trim(), $('u2').value.trim()]
+});
+$('btn-chk').onclick = async () => {
+  const d = $('chk-dom').value.trim();
+  if (!d) return;
+  const r = await (await fetch('/api/adblock/check?domain=' + encodeURIComponent(d))).json();
+  $('chk-res').textContent = `${r.status}${r.matched ? ' (' + r.matched + ')' : ''}`;
+};
+
+refresh();
+setInterval(refresh, 4000);
+</script>
+</body>
+</html>

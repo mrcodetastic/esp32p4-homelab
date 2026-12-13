@@ -15,7 +15,10 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "ff.h"
+#include "adblock_http.h"
 #include "mime_types.h"
+#include "jf_catalog.h"
+#include "jf_scraper.h"
 #include "net_manager.h"
 #include "upload_up2k.h"
 #include "usb_storage.h"
@@ -118,7 +121,11 @@ static esp_err_t api_info_handler(httpd_req_t *req)
     const char *active_ip = net.ip_str[0] ? net.ip_str :
                             (wifi.sta_ip[0] ? wifi.sta_ip : wifi.ap_ip);
 
-    char buf[1024];
+    int jf_items = 0;
+    bool jf_scanning = false;
+    jf_catalog_get_stats(&jf_items, &jf_scanning);
+
+    char buf[1152];
     snprintf(buf, sizeof(buf),
              "{"
              "\"ok\":true,"
@@ -129,6 +136,7 @@ static esp_err_t api_info_handler(httpd_req_t *req)
              "\"psram_total\":%u,"
              "\"time\":\"%s\","
              "\"sntp_synced\":%s,"
+             "\"jellyfin\":{\"port\":%d,\"items\":%d,\"scanning\":%s,\"scraping\":%s},"
              "\"net\":{"
                "\"ip\":\"%s\","
                "\"eth_ip\":\"%s\","
@@ -155,6 +163,10 @@ static esp_err_t api_info_handler(httpd_req_t *req)
              (unsigned)psram_total,
              time_buf,
              net.sntp_synced ? "true" : "false",
+             CONFIG_COPYPARTY_JELLYFIN_PORT,
+             jf_items,
+             jf_scanning ? "true" : "false",
+             jf_scraper_is_active() ? "true" : "false",
              active_ip ? active_ip : "",
              net.ip_str,
              wifi.sta_ip,
@@ -666,6 +678,13 @@ static esp_err_t api_eject_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+static esp_err_t api_jf_rescan_handler(httpd_req_t *req)
+{
+    jf_catalog_trigger_scan();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 // ---------- GET /dl/* (Range-capable 64-bit File Download & Streaming) ----------
 static esp_err_t download_handler(httpd_req_t *req)
 {
@@ -917,7 +936,7 @@ esp_err_t copyparty_httpd_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = CONFIG_COPYPARTY_HTTP_PORT;
     cfg.max_open_sockets = 10;
-    cfg.max_uri_handlers = 28;
+    cfg.max_uri_handlers = 36;
     cfg.stack_size = 16384;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 15;
@@ -934,7 +953,8 @@ esp_err_t copyparty_httpd_start(void)
         { .uri = "/api/mkdir",         .method = HTTP_POST,   .handler = api_mkdir_handler },
         { .uri = "/api/rename",        .method = HTTP_POST,   .handler = api_rename_handler },
         { .uri = "/api/delete",        .method = HTTP_POST,   .handler = api_delete_handler },
-        { .uri = "/api/eject",         .method = HTTP_POST,   .handler = api_eject_handler },
+        { .uri = "/api/eject",           .method = HTTP_POST,   .handler = api_eject_handler },
+        { .uri = "/api/jellyfin/rescan", .method = HTTP_POST,   .handler = api_jf_rescan_handler },
         { .uri = "/api/upload/init",   .method = HTTP_POST,   .handler = upload_handler_init },
         { .uri = "/api/upload/chunk",  .method = HTTP_PUT,    .handler = upload_handler_chunk },
         { .uri = "/api/upload/finish", .method = HTTP_POST,   .handler = upload_handler_finish },
@@ -949,6 +969,9 @@ esp_err_t copyparty_httpd_start(void)
     }
 
     ESP_RETURN_ON_ERROR(wifi_admin_register_handlers(server), TAG, "wifi_admin_register_handlers failed");
+#if CONFIG_COPYPARTY_ADBLOCK_ENABLE
+    ESP_RETURN_ON_ERROR(adblock_http_register_handlers(server), TAG, "adblock_http_register_handlers failed");
+#endif
 
     // Register wildcard SPA & captive-portal fallback last
     const httpd_uri_t fallback = { .uri = "/*", .method = HTTP_GET, .handler = ui_handler };

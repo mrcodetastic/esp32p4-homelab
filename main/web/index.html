@@ -193,6 +193,8 @@ tbody tr:hover{background:#1f2230}
     <button id="btn-updir" title="Upload an entire folder">📁+ Folder</button>
     <button id="btn-mkdir">+ New Dir</button>
     <button id="btn-del-sel" class="danger" style="display:none">🗑 Delete (<span id="sel-cnt">0</span>)</button>
+    <button id="btn-jf-scan" title="Rescan USB /media for Jellyfin (port 8096)">🎬 <span id="jf-cnt">0</span> ↻</button>
+    <a href="/adblock"><button title="AdBlocker DNS Sinkhole">🛡️ AdBlock</button></a>
     <button id="btn-refresh" title="Refresh">↻</button>
   </div>
 </div>
@@ -322,6 +324,7 @@ tbody tr:hover{background:#1f2230}
       const host = d.net ? `${d.net.hostname}.local` : '';
       const clk = d.sntp_synced ? d.time.slice(11, 16) : 'no-ntp';
       $('sys-text').textContent = `${host} · ${d.net?.ip || ''} · PSRAM ${fmtBytes(d.psram_free)} · ${clk}`;
+      if (d.jellyfin) $('jf-cnt').textContent = d.jellyfin.items || 0;
     } catch (_) {}
   }
 
@@ -738,6 +741,11 @@ tbody tr:hover{background:#1f2230}
   };
   $('btn-del-sel').onclick = () => deleteItems([...selected]);
   $('btn-refresh').onclick = () => { navigate(curPath); refreshInfo(); };
+  $('btn-jf-scan').onclick = async () => {
+    await fetch('/api/jellyfin/rescan', { method: 'POST' });
+    toast('Jellyfin library rescan started (port 8096)');
+    setTimeout(refreshInfo, 2000);
+  };
   $('btn-view').onclick = () => {
     gridMode = !gridMode;
     $('btn-view').textContent = gridMode ? '☰ List' : '▦ Grid';
