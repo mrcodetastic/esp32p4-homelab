@@ -173,7 +173,6 @@ tbody tr:hover{background:#1f2230}
       <span class="dot" id="disk-dot"></span>
       <span id="disk-text">No USB drive</span>
       <span class="bar-wrap" id="disk-bar-wrap" style="display:none"><span class="bar-fill" id="disk-bar"></span></span>
-      <button id="btn-eject" style="display:none;padding:2px 7px;font-size:11px" title="Safely unmount USB HDD">⏏ Eject</button>
     </span>
     <span class="pill" id="sys-pill" title="ESP32-P4 Network & Clock">
       <span id="sys-text">loading...</span>
@@ -317,7 +316,6 @@ tbody tr:hover{background:#1f2230}
         $('disk-text').textContent = `${label} [${d.disk.fs_type}] ${fmtBytes(d.disk.free_bytes)} free${extraUsb}${sdTag}`;
         $('disk-bar-wrap').style.display = 'inline-block';
         $('disk-bar').style.width = pct + '%';
-        $('btn-eject').style.display = 'inline-flex';
       } else if (d.sd && d.sd.mounted) {
         dot.className = 'dot ok';
         const used = Math.max(0, d.sd.total_bytes - d.sd.free_bytes);
@@ -326,12 +324,10 @@ tbody tr:hover{background:#1f2230}
         $('disk-text').textContent = `${label} [${d.sd.fs_type}] ${fmtBytes(d.sd.free_bytes)} free`;
         $('disk-bar-wrap').style.display = 'inline-block';
         $('disk-bar').style.width = pct + '%';
-        $('btn-eject').style.display = 'none';
       } else {
         dot.className = d.disk && d.disk.ejected ? 'dot warn' : 'dot';
         $('disk-text').textContent = (d.disk && d.disk.ejected) ? 'Safely Ejected' : 'No USB HDD';
         $('disk-bar-wrap').style.display = 'none';
-        $('btn-eject').style.display = 'none';
       }
       const host = d.net ? `${d.net.hostname}.local` : '';
       const clk = d.sntp_synced ? d.time.slice(11, 16) : 'no-ntp';
@@ -794,12 +790,6 @@ tbody tr:hover{background:#1f2230}
       if (upQueue[i].status !== 'uploading') upQueue.splice(i, 1);
     }
     renderUploads();
-  };
-  $('btn-eject').onclick = async () => {
-    if (!confirm('Safely unmount the USB HDD so you can unplug it?')) return;
-    await fetch('/api/eject', { method: 'POST' });
-    toast('USB HDD safely ejected. You may unplug it now.');
-    setTimeout(() => { refreshInfo(); navigate('/'); }, 600);
   };
 
   $('modal-close').onclick = closeModal;
