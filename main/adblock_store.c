@@ -39,9 +39,9 @@ static uint64_t *s_exc_table = NULL;
 static uint32_t s_domain_count = 0;
 
 static adblock_config_t s_cfg = {0};
-static char s_blacklist[ADBLOCK_MAX_CUSTOM][128];
+static char (*s_blacklist)[128] = NULL;
 static int s_bl_count = 0;
-static char s_whitelist[ADBLOCK_MAX_CUSTOM][128];
+static char (*s_whitelist)[128] = NULL;
 static int s_wl_count = 0;
 
 static int64_t s_pause_until_us = 0;
@@ -398,7 +398,9 @@ esp_err_t adblock_store_init(void)
     s_lock = xSemaphoreCreateMutex();
     s_hash_table = heap_caps_calloc(HASH_SLOTS, sizeof(uint64_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_exc_table = heap_caps_calloc(EXC_SLOTS, sizeof(uint64_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!s_lock || !s_hash_table || !s_exc_table) {
+    s_blacklist = heap_caps_calloc(ADBLOCK_MAX_CUSTOM, 128, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_whitelist = heap_caps_calloc(ADBLOCK_MAX_CUSTOM, 128, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_lock || !s_hash_table || !s_exc_table || !s_blacklist || !s_whitelist) {
         return ESP_ERR_NO_MEM;
     }
 

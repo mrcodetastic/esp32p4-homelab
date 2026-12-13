@@ -53,7 +53,7 @@ static volatile bool s_captive_active = false;
 static volatile uint32_t s_captive_ip_nbo = 0;
 
 static SemaphoreHandle_t s_lock = NULL;
-static pending_query_t s_pending[MAX_PENDING] = {0};
+static pending_query_t *s_pending = NULL;
 static dns_cache_entry_t *s_cache = NULL;
 static adblock_log_entry_t *s_log = NULL;
 static int s_log_head = 0;
@@ -335,9 +335,10 @@ static void dns_task(void *arg)
 esp_err_t adblock_dns_start(void)
 {
     s_lock = xSemaphoreCreateMutex();
+    s_pending = heap_caps_calloc(MAX_PENDING, sizeof(pending_query_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_cache = heap_caps_calloc(CACHE_SLOTS, sizeof(dns_cache_entry_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_log = heap_caps_calloc(ADBLOCK_LOG_CAP, sizeof(adblock_log_entry_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!s_lock || !s_cache || !s_log) return ESP_ERR_NO_MEM;
+    if (!s_lock || !s_pending || !s_cache || !s_log) return ESP_ERR_NO_MEM;
 
     if (xTaskCreate(dns_task, "dns_srv", 6144, NULL, 4, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
