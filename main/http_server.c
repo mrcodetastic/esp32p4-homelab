@@ -160,6 +160,7 @@ static esp_err_t api_info_handler(httpd_req_t *req)
                "\"label\":\"%s\","
                "\"vendor\":\"%s\","
                "\"product\":\"%s\","
+               "\"usb_count\":%d,"
                "\"total_bytes\":%" PRIu64 ","
                "\"free_bytes\":%" PRIu64
              "}"
@@ -192,6 +193,7 @@ static esp_err_t api_info_handler(httpd_req_t *req)
              esc_label,
              esc_vendor,
              esc_prod,
+             usb_storage_get_mounted_count(),
              disk.total_bytes,
              disk.free_bytes);
 
@@ -268,6 +270,20 @@ static esp_err_t api_ls_handler(httpd_req_t *req)
     if (strcmp(rel_path, "/") == 0 && storage_has_both_mounted()) {
         httpd_resp_sendstr_chunk(req, "{\"name\":\"sd\",\"is_dir\":true,\"size\":0,\"mtime\":0,\"mime\":\"inode/directory\"}");
         first = false;
+    }
+    if (strcmp(rel_path, "/") == 0) {
+        int pslot = usb_storage_get_primary_slot();
+        for (int s = 0; s < USB_MAX_DRIVES; s++) {
+            usb_storage_info_t ui;
+            if (s != pslot && usb_storage_get_slot_info(s, &ui, false)) {
+                char vitem[128];
+                snprintf(vitem, sizeof(vitem),
+                         "%s{\"name\":\"usb%d\",\"is_dir\":true,\"size\":0,\"mtime\":0,\"mime\":\"inode/directory\"}",
+                         first ? "" : ",", s);
+                httpd_resp_sendstr_chunk(req, vitem);
+                first = false;
+            }
+        }
     }
 
     while (1) {

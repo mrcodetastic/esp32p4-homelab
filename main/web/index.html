@@ -312,7 +312,8 @@ tbody tr:hover{background:#1f2230}
         const pct = d.disk.total_bytes ? Math.round((used / d.disk.total_bytes) * 100) : 0;
         const label = d.disk.label || d.disk.product || 'USB HDD';
         const sdTag = (d.sd && d.sd.mounted) ? ` + SD (${fmtBytes(d.sd.free_bytes)})` : '';
-        $('disk-text').textContent = `${label} [${d.disk.fs_type}] ${fmtBytes(d.disk.free_bytes)} free${sdTag}`;
+        const extraUsb = (d.disk.usb_count > 1) ? ` + ${d.disk.usb_count - 1} USB` : '';
+        $('disk-text').textContent = `${label} [${d.disk.fs_type}] ${fmtBytes(d.disk.free_bytes)} free${extraUsb}${sdTag}`;
         $('disk-bar-wrap').style.display = 'inline-block';
         $('disk-bar').style.width = pct + '%';
         $('btn-eject').style.display = 'inline-flex';

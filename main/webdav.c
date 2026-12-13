@@ -191,6 +191,18 @@ static esp_err_t dav_propfind_handler(httpd_req_t *req)
         if (is_root && storage_has_both_mounted()) {
             send_prop_response(req, "/sd", true, 0, 0, "sd");
         }
+        if (is_root) {
+            int pslot = usb_storage_get_primary_slot();
+            for (int s = 0; s < USB_MAX_DRIVES; s++) {
+                usb_storage_info_t ui;
+                if (s != pslot && usb_storage_get_slot_info(s, &ui, false)) {
+                    char vrel[16], vname[16];
+                    snprintf(vrel, sizeof(vrel), "/usb%d", s);
+                    snprintf(vname, sizeof(vname), "usb%d", s);
+                    send_prop_response(req, vrel, true, 0, 0, vname);
+                }
+            }
+        }
         FF_DIR *dir = malloc(sizeof(FF_DIR));
         FILINFO *fno = malloc(sizeof(FILINFO));
         if (dir && fno && f_opendir(dir, ff_path) == FR_OK) {

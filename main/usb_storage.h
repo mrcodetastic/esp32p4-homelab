@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 #define USB_MOUNT_POINT "/usb0"
+#define USB_MAX_DRIVES  4
 
 typedef struct {
     bool mounted;
@@ -41,6 +42,10 @@ void usb_storage_get_info(usb_storage_info_t *out, bool refresh_space);
  * @brief Safely unmount the USB drive so it can be unplugged without corruption.
  */
 esp_err_t usb_storage_eject(void);
+
+int usb_storage_get_mounted_count(void);
+int usb_storage_get_primary_slot(void);
+bool usb_storage_get_slot_info(int slot, usb_storage_info_t *out, bool refresh_space);
 
 typedef struct {
     bool mounted;
