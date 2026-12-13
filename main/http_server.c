@@ -17,6 +17,7 @@
 #include "ff.h"
 #include "adblock_http.h"
 #include "mime_types.h"
+#include "webdav.h"
 #include "jf_catalog.h"
 #include "jf_scraper.h"
 #include "net_manager.h"
@@ -100,6 +101,8 @@ static esp_err_t api_info_handler(httpd_req_t *req)
 
     usb_storage_info_t disk;
     usb_storage_get_info(&disk, true);
+    sd_storage_info_t sd;
+    sd_storage_get_info(&sd, true);
 
     time_t now = time(NULL);
     struct tm tm_now;
@@ -125,7 +128,10 @@ static esp_err_t api_info_handler(httpd_req_t *req)
     bool jf_scanning = false;
     jf_catalog_get_stats(&jf_items, &jf_scanning);
 
-    char buf[1152];
+    char esc_sd_label[64];
+    cp_json_escape(sd.label, esc_sd_label, sizeof(esc_sd_label));
+
+    char buf[1408];
     snprintf(buf, sizeof(buf),
              "{"
              "\"ok\":true,"
@@ -137,6 +143,7 @@ static esp_err_t api_info_handler(httpd_req_t *req)
              "\"time\":\"%s\","
              "\"sntp_synced\":%s,"
              "\"jellyfin\":{\"port\":%d,\"items\":%d,\"scanning\":%s,\"scraping\":%s},"
+             "\"sd\":{\"mounted\":%s,\"fs_type\":\"%s\",\"label\":\"%s\",\"total_bytes\":%" PRIu64 ",\"free_bytes\":%" PRIu64 "},"
              "\"net\":{"
                "\"ip\":\"%s\","
                "\"eth_ip\":\"%s\","
@@ -167,6 +174,11 @@ static esp_err_t api_info_handler(httpd_req_t *req)
              jf_items,
              jf_scanning ? "true" : "false",
              jf_scraper_is_active() ? "true" : "false",
+             sd.mounted ? "true" : "false",
+             sd.fs_type,
+             esc_sd_label,
+             sd.total_bytes,
+             sd.free_bytes,
              active_ip ? active_ip : "",
              net.ip_str,
              wifi.sta_ip,
@@ -202,6 +214,8 @@ static esp_err_t api_ls_handler(httpd_req_t *req)
 
     usb_storage_info_t disk;
     usb_storage_get_info(&disk, true);
+    sd_storage_info_t sd;
+    sd_storage_get_info(&sd, true);
 
     if (!disk.mounted) {
         httpd_resp_set_type(req, "application/json");
@@ -250,6 +264,11 @@ static esp_err_t api_ls_handler(httpd_req_t *req)
     bool first = true;
     char esc_name[600];
     char item[768];
+
+    if (strcmp(rel_path, "/") == 0 && storage_has_both_mounted()) {
+        httpd_resp_sendstr_chunk(req, "{\"name\":\"sd\",\"is_dir\":true,\"size\":0,\"mtime\":0,\"mime\":\"inode/directory\"}");
+        first = false;
+    }
 
     while (1) {
         fr = f_readdir(dir, fno);
@@ -935,8 +954,8 @@ esp_err_t copyparty_httpd_start(void)
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = CONFIG_COPYPARTY_HTTP_PORT;
-    cfg.max_open_sockets = 10;
-    cfg.max_uri_handlers = 36;
+    cfg.max_open_sockets = 8;
+    cfg.max_uri_handlers = 48;
     cfg.stack_size = 16384;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 15;
@@ -972,6 +991,7 @@ esp_err_t copyparty_httpd_start(void)
 #if CONFIG_COPYPARTY_ADBLOCK_ENABLE
     ESP_RETURN_ON_ERROR(adblock_http_register_handlers(server), TAG, "adblock_http_register_handlers failed");
 #endif
+    ESP_RETURN_ON_ERROR(webdav_register_handlers(server), TAG, "webdav_register_handlers failed");
 
     // Register wildcard SPA & captive-portal fallback last
     const httpd_uri_t fallback = { .uri = "/*", .method = HTTP_GET, .handler = ui_handler };

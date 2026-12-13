@@ -56,6 +56,11 @@
   ```bash
   curl -T ./movie.mp4 http://copyparty.local/raw/media/movies/movie.mp4
   ```
+- **WebDAV Network Drive (`/dav`)**:
+  Mount the ESP32-P4's storage directly as a native network drive on Windows, macOS, or Linux:
+  - **Windows**: `net use Z: http://copyparty.local/dav` (or Map Network Drive -> `http://copyparty.local/dav`)
+  - **macOS**: Finder -> *Go -> Connect to Server* -> `http://copyparty.local/dav`
+  - **Linux**: `gio mount dav://copyparty.local/dav` (or `davfs2`)
 - **Shortcuts**: `/` (search), `u` (upload), `n` (new folder), `←`/`→` (gallery), `Esc` (close).
 
 ---
@@ -133,6 +138,7 @@ Pre-configured for the **Waveshare ESP32-P4-NANO** (16 MB Flash, 32 MB 200 MHz P
 | :--- | :--- |
 | **Ethernet (IP101GRI)** | `MDC=31`, `MDIO=52`, `RST=51`, `Addr=1` (RMII: `28–30, 34–35, 49–50`) |
 | **ESP32-C6 (`esp-hosted` SDIO)** | `CLK=18`, `CMD=19`, `D0–D3=14–17`, `Reset=54` (4-bit Slot 1 @ 40 MHz) |
+| **MicroSD Card (SDMMC Slot 0)** | `CLK=43`, `CMD=44`, `D0–D3=39–42`, On-chip **LDO ch 4** (works alone or alongside USB as `/sd`) |
 | **USB High-Speed Host** | Native USB-A OTG port *(use a powered hub / 5V 3A supply for spinning 2.5" HDDs)* |
 
 ---

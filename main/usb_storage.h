@@ -42,6 +42,45 @@ void usb_storage_get_info(usb_storage_info_t *out, bool refresh_space);
  */
 esp_err_t usb_storage_eject(void);
 
+typedef struct {
+    bool mounted;
+    char fs_type[16];
+    char label[32];
+    char name[32];
+    uint64_t total_bytes;
+    uint64_t free_bytes;
+} sd_storage_info_t;
+
+/**
+ * @brief Initialize and mount the onboard MicroSD card (SDMMC Slot 0).
+ */
+esp_err_t sd_storage_init(void);
+
+/**
+ * @brief Check if the MicroSD card is currently mounted.
+ */
+bool sd_storage_is_mounted(void);
+
+/**
+ * @brief Get current MicroSD card metadata & free space.
+ */
+void sd_storage_get_info(sd_storage_info_t *out, bool refresh_space);
+
+/**
+ * @brief Safely unmount the MicroSD card.
+ */
+esp_err_t sd_storage_eject(void);
+
+/**
+ * @brief Returns true when BOTH USB HDD and MicroSD card are mounted simultaneously.
+ */
+bool storage_has_both_mounted(void);
+
+/**
+ * @brief Returns primary FatFs drive digit ('0'..'9') for /config and /cache.
+ */
+char storage_get_primary_drive_char(void);
+
 typedef void (*usb_storage_mount_cb_t)(bool mounted);
 
 /**

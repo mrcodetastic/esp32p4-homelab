@@ -311,10 +311,20 @@ tbody tr:hover{background:#1f2230}
         const used = Math.max(0, d.disk.total_bytes - d.disk.free_bytes);
         const pct = d.disk.total_bytes ? Math.round((used / d.disk.total_bytes) * 100) : 0;
         const label = d.disk.label || d.disk.product || 'USB HDD';
-        $('disk-text').textContent = `${label} [${d.disk.fs_type}] ${fmtBytes(d.disk.free_bytes)} free`;
+        const sdTag = (d.sd && d.sd.mounted) ? ` + SD (${fmtBytes(d.sd.free_bytes)})` : '';
+        $('disk-text').textContent = `${label} [${d.disk.fs_type}] ${fmtBytes(d.disk.free_bytes)} free${sdTag}`;
         $('disk-bar-wrap').style.display = 'inline-block';
         $('disk-bar').style.width = pct + '%';
         $('btn-eject').style.display = 'inline-flex';
+      } else if (d.sd && d.sd.mounted) {
+        dot.className = 'dot ok';
+        const used = Math.max(0, d.sd.total_bytes - d.sd.free_bytes);
+        const pct = d.sd.total_bytes ? Math.round((used / d.sd.total_bytes) * 100) : 0;
+        const label = d.sd.label || 'MicroSD';
+        $('disk-text').textContent = `${label} [${d.sd.fs_type}] ${fmtBytes(d.sd.free_bytes)} free`;
+        $('disk-bar-wrap').style.display = 'inline-block';
+        $('disk-bar').style.width = pct + '%';
+        $('btn-eject').style.display = 'none';
       } else {
         dot.className = d.disk && d.disk.ejected ? 'dot warn' : 'dot';
         $('disk-text').textContent = (d.disk && d.disk.ejected) ? 'Safely Ejected' : 'No USB HDD';

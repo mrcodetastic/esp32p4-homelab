@@ -169,4 +169,46 @@ menu "ESP32-P4 Copyparty Configuration"
             default "8.8.8.8"
     endmenu
 
+    menu "MicroSD Card Storage (SDMMC Slot 0)"
+        config COPYPARTY_SD_ENABLE
+            bool "Enable Onboard MicroSD Card Slot (SDMMC Slot 0)"
+            default y
+
+        config COPYPARTY_SD_LDO_CHAN
+            int "On-chip LDO Channel for SDMMC I/O Power (-1 to disable)"
+            depends on COPYPARTY_SD_ENABLE
+            default 4
+            range -1 4
+
+        config COPYPARTY_SD_CLK_GPIO
+            int "SDMMC CLK GPIO"
+            depends on COPYPARTY_SD_ENABLE
+            default 43
+
+        config COPYPARTY_SD_CMD_GPIO
+            int "SDMMC CMD GPIO"
+            depends on COPYPARTY_SD_ENABLE
+            default 44
+
+        config COPYPARTY_SD_D0_GPIO
+            int "SDMMC D0 GPIO"
+            depends on COPYPARTY_SD_ENABLE
+            default 39
+
+        config COPYPARTY_SD_D1_GPIO
+            int "SDMMC D1 GPIO"
+            depends on COPYPARTY_SD_ENABLE
+            default 40
+
+        config COPYPARTY_SD_D2_GPIO
+            int "SDMMC D2 GPIO"
+            depends on COPYPARTY_SD_ENABLE
+            default 41
+
+        config COPYPARTY_SD_D3_GPIO
+            int "SDMMC D3 GPIO"
+            depends on COPYPARTY_SD_ENABLE
+            default 42
+    endmenu
+
 endmenu

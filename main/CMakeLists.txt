@@ -19,6 +19,7 @@ idf_component_register(
         "adblock_store.c"
         "adblock_dns.c"
         "adblock_http.c"
+        "webdav.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
@@ -32,6 +33,8 @@ idf_component_register(
         esp_timer
         driver
         fatfs
+        sdmmc
+        esp_driver_sdmmc
         usb
         usb_host_msc
         mdns

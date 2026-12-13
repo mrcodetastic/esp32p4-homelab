@@ -10,9 +10,15 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
+#include "driver/sdmmc_host.h"
+#include "diskio_impl.h"
+#include "diskio_sdmmc.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_vfs_fat.h"
 #include "ff.h"
+#include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#include "sdmmc_cmd.h"
 #include "usb/msc_host.h"
 #include "usb/msc_host_vfs.h"
 #include "usb/usb_host.h"
@@ -37,22 +43,31 @@ static SemaphoreHandle_t s_lock = NULL;
 static msc_host_device_handle_t s_msc_dev = NULL;
 static msc_host_vfs_handle_t s_vfs_handle = NULL;
 static usb_storage_info_t s_info = {0};
+static uint8_t s_usb_pdrv = 0;
+
+static sdmmc_card_t *s_sd_card = NULL;
+static sd_pwr_ctrl_handle_t s_sd_ldo = NULL;
+static sd_storage_info_t s_sd_info = {0};
+static uint8_t s_sd_pdrv = 0;
+
 static usb_storage_mount_cb_t s_mount_cb = NULL;
 
-static void ensure_mandatory_dirs(void)
+static void ensure_mandatory_dirs(uint8_t pdrv)
 {
     static const char *const dirs[] = {
-        "0:/media",
-        "0:/media/movies",
-        "0:/media/tv",
-        "0:/config",
-        "0:/cache",
-        "0:/cache/images",
+        "media",
+        "media/movies",
+        "media/tv",
+        "config",
+        "cache",
+        "cache/images",
     };
+    char path[48];
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
-        FRESULT fr = f_mkdir(dirs[i]);
+        snprintf(path, sizeof(path), "%u:/%s", (unsigned)pdrv, dirs[i]);
+        FRESULT fr = f_mkdir(path);
         if (fr != FR_OK && fr != FR_EXIST) {
-            ESP_LOGW(TAG, "f_mkdir(%s) failed: %d", dirs[i], fr);
+            ESP_LOGW(TAG, "f_mkdir(%s) failed: %d", path, fr);
         }
     }
 }
@@ -78,7 +93,9 @@ static void refresh_fs_stats_locked(void)
 
     FATFS *fs = NULL;
     DWORD free_clust = 0;
-    FRESULT res = f_getfree("0:", &free_clust, &fs);
+    char drv[8];
+    snprintf(drv, sizeof(drv), "%u:", (unsigned)s_usb_pdrv);
+    FRESULT res = f_getfree(drv, &free_clust, &fs);
     if (res == FR_OK && fs != NULL) {
         uint64_t sect_size = s_info.sector_size ? s_info.sector_size : 512;
         uint64_t total_sect = (uint64_t)(fs->n_fatent - 2) * (uint64_t)fs->csize;
@@ -91,7 +108,7 @@ static void refresh_fs_stats_locked(void)
 #if FF_USE_LABEL
     char label[32] = {0};
     DWORD vsn = 0;
-    if (f_getlabel("0:", label, &vsn) == FR_OK) {
+    if (f_getlabel(drv, label, &vsn) == FR_OK) {
         strlcpy(s_info.label, label, sizeof(s_info.label));
     }
 #endif
@@ -195,6 +212,9 @@ static void mount_new_device(uint8_t dev_addr)
         .allocation_unit_size = 0,
     };
 
+    BYTE expected_pdrv = 0;
+    ff_diskio_get_drive(&expected_pdrv);
+
     msc_host_vfs_handle_t vfs = NULL;
     err = msc_host_vfs_register(dev, USB_MOUNT_POINT, &mount_cfg, &vfs);
     if (err != ESP_OK) {
@@ -206,8 +226,9 @@ static void mount_new_device(uint8_t dev_addr)
 
     s_msc_dev = dev;
     s_vfs_handle = vfs;
+    s_usb_pdrv = expected_pdrv;
 
-    ensure_mandatory_dirs();
+    ensure_mandatory_dirs(s_usb_pdrv);
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     memset(&s_info, 0, sizeof(s_info));
@@ -321,7 +342,7 @@ bool usb_storage_is_mounted(void)
 {
     bool mounted = false;
     if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) == pdTRUE) {
-        mounted = s_info.mounted;
+        mounted = s_info.mounted || s_sd_info.mounted;
         xSemaphoreGive(s_lock);
     }
     return mounted;
@@ -389,7 +410,18 @@ esp_err_t usb_storage_to_ff_path(const char *rel_path, char *out_buf, size_t out
         rel_path++;
     }
 
-    int n = snprintf(out_buf, out_len, "0:/%s", rel_path);
+    uint8_t pdrv = s_info.mounted ? s_usb_pdrv : (s_sd_info.mounted ? s_sd_pdrv : 0);
+    if (s_sd_info.mounted &&
+        (strcmp(rel_path, "sd") == 0 || strncmp(rel_path, "sd/", 3) == 0 || strncmp(rel_path, "sd\\", 3) == 0)) {
+        pdrv = s_sd_pdrv;
+        rel_path += (rel_path[2] == '\0') ? 2 : 3;
+    } else if (s_info.mounted &&
+               (strcmp(rel_path, "usb") == 0 || strncmp(rel_path, "usb/", 4) == 0 || strncmp(rel_path, "usb\\", 4) == 0)) {
+        pdrv = s_usb_pdrv;
+        rel_path += (rel_path[3] == '\0') ? 3 : 4;
+    }
+
+    int n = snprintf(out_buf, out_len, "%u:/%s", (unsigned)pdrv, rel_path);
     if (n < 0 || (size_t)n >= out_len) {
         return ESP_ERR_INVALID_SIZE;
     }
@@ -405,4 +437,150 @@ esp_err_t usb_storage_to_ff_path(const char *rel_path, char *out_buf, size_t out
     }
 
     return ESP_OK;
+}
+
+static void refresh_sd_stats_locked(void)
+{
+    if (!s_sd_info.mounted) return;
+    FATFS *fs = NULL;
+    DWORD free_clust = 0;
+    char drv[8];
+    snprintf(drv, sizeof(drv), "%u:", (unsigned)s_sd_pdrv);
+    if (f_getfree(drv, &free_clust, &fs) == FR_OK && fs != NULL) {
+        uint64_t sect_size = 512;
+        s_sd_info.total_bytes = (uint64_t)(fs->n_fatent - 2) * (uint64_t)fs->csize * sect_size;
+        s_sd_info.free_bytes  = (uint64_t)free_clust * (uint64_t)fs->csize * sect_size;
+        strlcpy(s_sd_info.fs_type, fs_type_to_str(fs->fs_type), sizeof(s_sd_info.fs_type));
+    }
+#if FF_USE_LABEL
+    char label[32] = {0};
+    DWORD vsn = 0;
+    if (f_getlabel(drv, label, &vsn) == FR_OK) {
+        strlcpy(s_sd_info.label, label, sizeof(s_sd_info.label));
+    }
+#endif
+}
+
+esp_err_t sd_storage_init(void)
+{
+#if !CONFIG_COPYPARTY_SD_ENABLE
+    return ESP_OK;
+#else
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.slot = SDMMC_HOST_SLOT_0;
+    host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
+
+#if CONFIG_COPYPARTY_SD_LDO_CHAN >= 0
+    sd_pwr_ctrl_ldo_config_t ldo_cfg = { .ldo_chan_id = CONFIG_COPYPARTY_SD_LDO_CHAN };
+    esp_err_t ldo_err = sd_pwr_ctrl_new_on_chip_ldo(&ldo_cfg, &s_sd_ldo);
+    if (ldo_err == ESP_OK) {
+        host.pwr_ctrl_handle = s_sd_ldo;
+    } else {
+        ESP_LOGW(TAG, "sd_pwr_ctrl_new_on_chip_ldo failed: %s", esp_err_to_name(ldo_err));
+    }
+#endif
+
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    slot.width = 4;
+    slot.clk = CONFIG_COPYPARTY_SD_CLK_GPIO;
+    slot.cmd = CONFIG_COPYPARTY_SD_CMD_GPIO;
+    slot.d0  = CONFIG_COPYPARTY_SD_D0_GPIO;
+    slot.d1  = CONFIG_COPYPARTY_SD_D1_GPIO;
+    slot.d2  = CONFIG_COPYPARTY_SD_D2_GPIO;
+    slot.d3  = CONFIG_COPYPARTY_SD_D3_GPIO;
+    slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+
+    const esp_vfs_fat_sdmmc_mount_config_t mount_cfg = {
+        .format_if_mount_failed = false,
+        .max_files = 16,
+        .allocation_unit_size = 16 * 1024,
+    };
+
+    esp_err_t err = esp_vfs_fat_sdmmc_mount("/sdcard", &host, &slot, &mount_cfg, &s_sd_card);
+    if (err != ESP_OK) {
+        ESP_LOGI(TAG, "No MicroSD card mounted (%s)", esp_err_to_name(err));
+        if (s_sd_ldo) {
+            sd_pwr_ctrl_del_on_chip_ldo(s_sd_ldo);
+            s_sd_ldo = NULL;
+        }
+        return ESP_OK; // Not fatal if no SD card is inserted
+    }
+
+    s_sd_pdrv = ff_diskio_get_pdrv_card(s_sd_card);
+    ensure_mandatory_dirs(s_sd_pdrv);
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    memset(&s_sd_info, 0, sizeof(s_sd_info));
+    s_sd_info.mounted = true;
+    strlcpy(s_sd_info.name, s_sd_card->cid.name, sizeof(s_sd_info.name));
+    refresh_sd_stats_locked();
+    sd_storage_info_t snap = s_sd_info;
+    xSemaphoreGive(s_lock);
+
+    ESP_LOGI(TAG, "Mounted MicroSD at /sdcard (%u:) [%s] Label='%s' %.2f GB free / %.2f GB total",
+             (unsigned)s_sd_pdrv, snap.fs_type, snap.label,
+             (double)snap.free_bytes / (1024.0 * 1024.0 * 1024.0),
+             (double)snap.total_bytes / (1024.0 * 1024.0 * 1024.0));
+
+    if (s_mount_cb) s_mount_cb(true);
+    return ESP_OK;
+#endif
+}
+
+bool sd_storage_is_mounted(void)
+{
+    bool m = false;
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) == pdTRUE) {
+        m = s_sd_info.mounted;
+        xSemaphoreGive(s_lock);
+    }
+    return m;
+}
+
+void sd_storage_get_info(sd_storage_info_t *out, bool refresh_space)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(500)) == pdTRUE) {
+        if (refresh_space && s_sd_info.mounted) refresh_sd_stats_locked();
+        *out = s_sd_info;
+        xSemaphoreGive(s_lock);
+    }
+}
+
+esp_err_t sd_storage_eject(void)
+{
+    if (!s_sd_card) return ESP_OK;
+    esp_err_t err = esp_vfs_fat_sdcard_unmount("/sdcard", s_sd_card);
+    s_sd_card = NULL;
+    if (s_sd_ldo) {
+        sd_pwr_ctrl_del_on_chip_ldo(s_sd_ldo);
+        s_sd_ldo = NULL;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_sd_info.mounted = false;
+    xSemaphoreGive(s_lock);
+    ESP_LOGI(TAG, "MicroSD card safely ejected");
+    return err;
+}
+
+bool storage_has_both_mounted(void)
+{
+    bool both = false;
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) == pdTRUE) {
+        both = s_info.mounted && s_sd_info.mounted;
+        xSemaphoreGive(s_lock);
+    }
+    return both;
+}
+
+char storage_get_primary_drive_char(void)
+{
+    char ch = '0';
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) == pdTRUE) {
+        if (s_info.mounted) ch = (char)('0' + s_usb_pdrv);
+        else if (s_sd_info.mounted) ch = (char)('0' + s_sd_pdrv);
+        xSemaphoreGive(s_lock);
+    }
+    return ch;
 }

@@ -59,6 +59,7 @@ void app_main(void)
     ESP_ERROR_CHECK(adblock_dns_start());
 #endif
     ESP_ERROR_CHECK(usb_storage_init());
+    ESP_ERROR_CHECK(sd_storage_init());
     ESP_ERROR_CHECK(net_manager_init());
 
     esp_err_t wifi_err = wifi_manager_init();
