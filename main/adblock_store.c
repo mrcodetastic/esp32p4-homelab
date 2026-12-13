@@ -112,7 +112,8 @@ static void save_nvs_config_locked(void)
 
 static void save_usb_config_locked(void)
 {
-    if (!usb_storage_is_mounted()) return;
+    char cfg_path[64];
+    if (!storage_config_path("adblock.json", cfg_path, sizeof(cfg_path))) return;
     cJSON *root = cJSON_CreateObject();
     if (!root) return;
     cJSON_AddBoolToObject(root, "enabled", s_cfg.enabled);
@@ -133,7 +134,7 @@ static void save_usb_config_locked(void)
     if (!txt) return;
 
     FIL *fp = malloc(sizeof(FIL));
-    if (fp && f_open(fp, ADBLOCK_CFG_PATH, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
+    if (fp && f_open(fp, cfg_path, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
         UINT bw = 0;
         f_write(fp, txt, (UINT)strlen(txt), &bw);
         f_close(fp);
@@ -144,9 +145,11 @@ static void save_usb_config_locked(void)
 
 static void load_usb_config_locked(void)
 {
+    char cfg_path[64];
+    if (!storage_config_path("adblock.json", cfg_path, sizeof(cfg_path))) return;
     FILINFO *fno = malloc(sizeof(FILINFO));
     if (!fno) return;
-    if (f_stat(ADBLOCK_CFG_PATH, fno) != FR_OK || fno->fsize == 0 || fno->fsize > 65536) {
+    if (f_stat(cfg_path, fno) != FR_OK || fno->fsize == 0 || fno->fsize > 65536) {
         free(fno);
         save_usb_config_locked();
         return;
@@ -157,7 +160,7 @@ static void load_usb_config_locked(void)
     FIL *fp = malloc(sizeof(FIL));
     char *buf = malloc(sz + 1);
     if (!fp || !buf) { free(fp); free(buf); return; }
-    if (f_open(fp, ADBLOCK_CFG_PATH, FA_READ) == FR_OK) {
+    if (f_open(fp, cfg_path, FA_READ) == FR_OK) {
         UINT br = 0;
         f_read(fp, buf, sz, &br);
         f_close(fp);
@@ -247,10 +250,11 @@ static bool parse_blocklist_line(char *line, char *out_dom, size_t out_len, bool
 
 static void save_snapshot(const uint64_t *tbl, const uint64_t *exc, uint32_t cnt)
 {
-    if (!usb_storage_is_mounted()) return;
+    char snp_path[64];
+    if (!storage_config_cache_path("adblock_hashes.bin", snp_path, sizeof(snp_path))) return;
     FIL *fp = malloc(sizeof(FIL));
     if (!fp) return;
-    if (f_open(fp, ADBLOCK_SNP_PATH, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
+    if (f_open(fp, snp_path, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
         UINT bw = 0;
         uint32_t hdr[2] = { SNAP_MAGIC, cnt };
         f_write(fp, hdr, sizeof(hdr), &bw);
@@ -264,9 +268,11 @@ static void save_snapshot(const uint64_t *tbl, const uint64_t *exc, uint32_t cnt
 
 static bool load_snapshot_locked(void)
 {
+    char snp_path[64];
+    if (!storage_config_cache_path("adblock_hashes.bin", snp_path, sizeof(snp_path))) return false;
     FIL *fp = malloc(sizeof(FIL));
     if (!fp) return false;
-    if (f_open(fp, ADBLOCK_SNP_PATH, FA_READ) != FR_OK) {
+    if (f_open(fp, snp_path, FA_READ) != FR_OK) {
         free(fp);
         return false;
     }

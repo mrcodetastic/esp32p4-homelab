@@ -8,6 +8,7 @@
 
 #include "adblock_dns.h"
 #include "adblock_store.h"
+#include "cp_config.h"
 #include "http_server.h"
 #include "jf_catalog.h"
 #include "jf_discovery.h"
@@ -21,6 +22,7 @@ static const char *TAG = "copyparty";
 
 static void on_usb_mount_change(bool mounted)
 {
+    cp_config_reload();
     if (mounted) {
         jf_catalog_trigger_scan();
 #if CONFIG_COPYPARTY_ADBLOCK_ENABLE
@@ -52,6 +54,7 @@ void app_main(void)
     ESP_LOGI(TAG, "==========================================");
 
     usb_storage_register_mount_cb(on_usb_mount_change);
+    ESP_ERROR_CHECK(cp_config_init());
     ESP_ERROR_CHECK(jf_catalog_init());
     ESP_ERROR_CHECK(jf_scraper_init());
 #if CONFIG_COPYPARTY_ADBLOCK_ENABLE

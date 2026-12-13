@@ -195,6 +195,7 @@ tbody tr:hover{background:#1f2230}
     <button id="btn-del-sel" class="danger" style="display:none">🗑 Delete (<span id="sel-cnt">0</span>)</button>
     <button id="btn-jf-scan" title="Rescan USB /media for Jellyfin (port 8096)">🎬 <span id="jf-cnt">0</span> ↻</button>
     <a href="/adblock"><button title="AdBlocker DNS Sinkhole">🛡️ AdBlock</button></a>
+    <button id="btn-cp-auth" style="display:none" title="Sign in / out">👤 <span id="cp-user">Login</span></button>
     <button id="btn-refresh" title="Refresh">↻</button>
   </div>
 </div>
@@ -336,6 +337,11 @@ tbody tr:hover{background:#1f2230}
       const clk = d.sntp_synced ? d.time.slice(11, 16) : 'no-ntp';
       $('sys-text').textContent = `${host} · ${d.net?.ip || ''} · PSRAM ${fmtBytes(d.psram_free)} · ${clk}`;
       if (d.jellyfin) $('jf-cnt').textContent = d.jellyfin.items || 0;
+      const w = await (await fetch('/api/cp/whoami')).json();
+      if (w.has_users) {
+        $('btn-cp-auth').style.display = 'inline-flex';
+        $('cp-user').textContent = w.user || 'Login';
+      }
     } catch (_) {}
   }
 
@@ -751,6 +757,24 @@ tbody tr:hover{background:#1f2230}
     else toast('Error: ' + d.error);
   };
   $('btn-del-sel').onclick = () => deleteItems([...selected]);
+  $('btn-cp-auth').onclick = async () => {
+    if ($('cp-user').textContent !== 'Login') {
+      if (confirm(`Sign out (${$('cp-user').textContent})?`)) {
+        await fetch('/api/cp/logout', { method: 'POST' });
+        refreshInfo(); navigate('/');
+      }
+      return;
+    }
+    const username = prompt('Username:');
+    if (!username) return;
+    const password = prompt('Password:') || '';
+    const r = await (await fetch('/api/cp/login', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ username, password })
+    })).json();
+    if (r.ok) { toast('Signed in'); refreshInfo(); navigate('/'); }
+    else toast('Login failed');
+  };
   $('btn-refresh').onclick = () => { navigate(curPath); refreshInfo(); };
   $('btn-jf-scan').onclick = async () => {
     await fetch('/api/jellyfin/rescan', { method: 'POST' });

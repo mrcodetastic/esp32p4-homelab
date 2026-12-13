@@ -193,13 +193,13 @@ static void scrape_item_tmdb(const jf_item_t *it, const char *api_key)
     if (cJSON_IsString(j_pp) && j_pp->valuestring[0]) {
         char img_url[256], dst[128];
         snprintf(img_url, sizeof(img_url), "https://image.tmdb.org/t/p/w342%s", j_pp->valuestring);
-        snprintf(dst, sizeof(dst), "0:/cache/images/%s_primary.jpg", it->id);
+        snprintf(dst, sizeof(dst), "%u:/cache/images/%s_primary.jpg", (unsigned)it->vol_pdrv, it->id);
         got_p = http_download_to_file(img_url, dst);
     }
     if (cJSON_IsString(j_bp) && j_bp->valuestring[0]) {
         char img_url[256], dst[128];
         snprintf(img_url, sizeof(img_url), "https://image.tmdb.org/t/p/w780%s", j_bp->valuestring);
-        snprintf(dst, sizeof(dst), "0:/cache/images/%s_backdrop.jpg", it->id);
+        snprintf(dst, sizeof(dst), "%u:/cache/images/%s_backdrop.jpg", (unsigned)it->vol_pdrv, it->id);
         got_b = http_download_to_file(img_url, dst);
     }
 
@@ -235,7 +235,7 @@ static void scrape_tv_tvmaze(const jf_item_t *it)
     bool got_p = false;
     if (cJSON_IsString(j_med) && j_med->valuestring[0]) {
         char dst[128];
-        snprintf(dst, sizeof(dst), "0:/cache/images/%s_primary.jpg", it->id);
+        snprintf(dst, sizeof(dst), "%u:/cache/images/%s_primary.jpg", (unsigned)it->vol_pdrv, it->id);
         got_p = http_download_to_file(j_med->valuestring, dst);
     }
 

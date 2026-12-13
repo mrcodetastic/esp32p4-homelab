@@ -185,13 +185,13 @@ static void find_local_images_and_subs(jf_item_t *it)
         }
     }
 
-    // Cached scraped images
+    // Cached scraped images (per-drive /cache/images)
     if (!it->has_primary_img) {
-        snprintf(cand, sizeof(cand), "0:/cache/images/%s_primary.jpg", it->id);
+        snprintf(cand, sizeof(cand), "%u:/cache/images/%s_primary.jpg", (unsigned)it->vol_pdrv, it->id);
         if (file_exists(cand)) it->has_primary_img = true;
     }
     if (!it->has_backdrop_img) {
-        snprintf(cand, sizeof(cand), "0:/cache/images/%s_backdrop.jpg", it->id);
+        snprintf(cand, sizeof(cand), "%u:/cache/images/%s_backdrop.jpg", (unsigned)it->vol_pdrv, it->id);
         if (file_exists(cand)) it->has_backdrop_img = true;
     }
 }
@@ -206,9 +206,11 @@ static int find_item_idx_locked(const char *id)
 
 static void load_userdata_locked(void)
 {
+    char usr_path[64];
+    if (!storage_config_cache_path("userdata.json", usr_path, sizeof(usr_path))) return;
     FILINFO *fno = malloc(sizeof(FILINFO));
     if (!fno) return;
-    if (f_stat(JF_CACHE_USR_PATH, fno) != FR_OK || fno->fsize == 0 || fno->fsize > 131072) {
+    if (f_stat(usr_path, fno) != FR_OK || fno->fsize == 0 || fno->fsize > 131072) {
         free(fno);
         return;
     }
@@ -218,7 +220,7 @@ static void load_userdata_locked(void)
     FIL *fp = malloc(sizeof(FIL));
     char *buf = malloc(sz + 1);
     if (!fp || !buf) { free(fp); free(buf); return; }
-    if (f_open(fp, JF_CACHE_USR_PATH, FA_READ) == FR_OK) {
+    if (f_open(fp, usr_path, FA_READ) == FR_OK) {
         UINT br = 0;
         f_read(fp, buf, sz, &br);
         f_close(fp);
@@ -261,8 +263,10 @@ static void save_userdata_locked(void)
     cJSON_Delete(root);
     if (!txt) return;
 
+    char usr_path[64];
+    if (!storage_config_cache_path("userdata.json", usr_path, sizeof(usr_path))) { free(txt); return; }
     FIL *fp = malloc(sizeof(FIL));
-    if (fp && f_open(fp, JF_CACHE_USR_PATH, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
+    if (fp && f_open(fp, usr_path, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
         UINT bw = 0;
         f_write(fp, txt, (UINT)strlen(txt), &bw);
         f_close(fp);
@@ -279,7 +283,7 @@ static jf_item_t *add_item_locked(void)
     return it;
 }
 
-static void scan_dir_recursive(const char *ff_dir, const char *lib_id, jf_library_type_t lib_type,
+static void scan_dir_recursive(const char *ff_dir, uint8_t vol_pdrv, const char *lib_id, jf_library_type_t lib_type,
                                const char *series_id, int depth)
 {
     if (depth > 6) return;
@@ -309,14 +313,15 @@ static void scan_dir_recursive(const char *ff_dir, const char *lib_id, jf_librar
                     strlcpy(ser->library_id, lib_id, sizeof(ser->library_id));
                     ser->type = JF_ITEM_SERIES;
                     ser->lib_type = lib_type;
+                    ser->vol_pdrv = vol_pdrv;
                     strlcpy(ser->name, fno->fname, sizeof(ser->name));
                     strlcpy(ser->path, child_path, sizeof(ser->path));
                     find_local_images_and_subs(ser);
                 }
                 xSemaphoreGive(s_lock);
-                scan_dir_recursive(child_path, lib_id, lib_type, sid, depth + 1);
+                scan_dir_recursive(child_path, vol_pdrv, lib_id, lib_type, sid, depth + 1);
             } else {
-                scan_dir_recursive(child_path, lib_id, lib_type, series_id, depth + 1);
+                scan_dir_recursive(child_path, vol_pdrv, lib_id, lib_type, series_id, depth + 1);
             }
         } else if (is_video_ext(fno->fname)) {
             jf_media_probe_t probe;
@@ -361,6 +366,7 @@ static void scan_dir_recursive(const char *ff_dir, const char *lib_id, jf_librar
                     strlcpy(ep->path, child_path, sizeof(ep->path));
                     ep->file_size = (uint64_t)fno->fsize;
                     ep->mtime = cp_fattime_to_unix(fno->fdate, fno->ftime);
+                    ep->vol_pdrv = vol_pdrv;
                     ep->probe = probe;
                     find_local_images_and_subs(ep);
                 }
@@ -376,6 +382,7 @@ static void scan_dir_recursive(const char *ff_dir, const char *lib_id, jf_librar
                     strlcpy(mv->path, child_path, sizeof(mv->path));
                     mv->file_size = (uint64_t)fno->fsize;
                     mv->mtime = cp_fattime_to_unix(fno->fdate, fno->ftime);
+                    mv->vol_pdrv = vol_pdrv;
                     mv->probe = probe;
                     find_local_images_and_subs(mv);
                 }
@@ -420,9 +427,11 @@ static void scan_task(void *arg)
 
     for (int i = 0; i < cfg.library_count; i++) {
         char ff_lib[256], lib_id[33];
-        if (usb_storage_to_ff_path(cfg.libraries[i].path, ff_lib, sizeof(ff_lib)) != ESP_OK) continue;
+        uint8_t lib_pdrv = 0;
+        if (storage_resolve_path(cfg.libraries[i].path, ff_lib, sizeof(ff_lib), &lib_pdrv) != ESP_OK) continue;
+        storage_ensure_drive_cache(lib_pdrv);
         jf_make_id(ff_lib, lib_id);
-        scan_dir_recursive(ff_lib, lib_id, cfg.libraries[i].type, NULL, 0);
+        scan_dir_recursive(ff_lib, lib_pdrv, lib_id, cfg.libraries[i].type, NULL, 0);
     }
 
     xSemaphoreTake(s_lock, portMAX_DELAY);

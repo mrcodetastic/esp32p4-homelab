@@ -11,9 +11,9 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "ff.h"
+#include "usb_storage.h"
 
 static const char *TAG = "jf_cfg";
-static const char *JF_CFG_PATH = "0:/config/jellyfin.json";
 
 static uint64_t fnv1a_64_seed(const char *s, uint64_t seed)
 {
@@ -79,17 +79,19 @@ static void fill_default_config(jf_config_t *cfg)
     cfg->users[0].password[0] = '\0';
     jf_make_id("user:family", cfg->users[0].id);
 
+    char vol_name[12] = "usb0";
+    storage_get_config_vol_name(vol_name, sizeof(vol_name));
     cfg->library_count = 3;
     strlcpy(cfg->libraries[0].name, "Movies", sizeof(cfg->libraries[0].name));
-    strlcpy(cfg->libraries[0].path, "/media/movies", sizeof(cfg->libraries[0].path));
+    snprintf(cfg->libraries[0].path, sizeof(cfg->libraries[0].path), "/%s/media/movies", vol_name);
     cfg->libraries[0].type = JF_LIB_MOVIES;
 
     strlcpy(cfg->libraries[1].name, "TV Shows", sizeof(cfg->libraries[1].name));
-    strlcpy(cfg->libraries[1].path, "/media/tv", sizeof(cfg->libraries[1].path));
+    snprintf(cfg->libraries[1].path, sizeof(cfg->libraries[1].path), "/%s/media/tv", vol_name);
     cfg->libraries[1].type = JF_LIB_TVSHOWS;
 
     strlcpy(cfg->libraries[2].name, "Home Videos", sizeof(cfg->libraries[2].name));
-    strlcpy(cfg->libraries[2].path, "/media/home", sizeof(cfg->libraries[2].path));
+    snprintf(cfg->libraries[2].path, sizeof(cfg->libraries[2].path), "/%s/media/home", vol_name);
     cfg->libraries[2].type = JF_LIB_HOMEVIDEOS;
 }
 
@@ -124,13 +126,16 @@ static void write_default_json_file(const jf_config_t *cfg)
     cJSON_Delete(root);
     if (!txt) return;
 
+    char cfg_path[64];
+    if (!storage_config_path("jellyfin.json", cfg_path, sizeof(cfg_path))) return;
+
     FIL *fp = malloc(sizeof(FIL));
     if (fp) {
-        if (f_open(fp, JF_CFG_PATH, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
+        if (f_open(fp, cfg_path, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
             UINT bw = 0;
             f_write(fp, txt, (UINT)strlen(txt), &bw);
             f_close(fp);
-            ESP_LOGI(TAG, "Created default %s", JF_CFG_PATH);
+            ESP_LOGI(TAG, "Created default %s", cfg_path);
         }
         free(fp);
     }
@@ -142,9 +147,12 @@ esp_err_t jf_config_load_or_create(jf_config_t *out)
     if (!out) return ESP_ERR_INVALID_ARG;
     fill_default_config(out);
 
+    char cfg_path[64];
+    if (!storage_config_path("jellyfin.json", cfg_path, sizeof(cfg_path))) return ESP_OK;
+
     FILINFO *fno = malloc(sizeof(FILINFO));
     if (!fno) return ESP_ERR_NO_MEM;
-    FRESULT fr = f_stat(JF_CFG_PATH, fno);
+    FRESULT fr = f_stat(cfg_path, fno);
     uint64_t sz = (uint64_t)fno->fsize;
     free(fno);
 
@@ -161,7 +169,7 @@ esp_err_t jf_config_load_or_create(jf_config_t *out)
         return ESP_ERR_NO_MEM;
     }
 
-    if (f_open(fp, JF_CFG_PATH, FA_READ) != FR_OK) {
+    if (f_open(fp, cfg_path, FA_READ) != FR_OK) {
         free(fp);
         free(buf);
         return ESP_OK;
@@ -175,7 +183,7 @@ esp_err_t jf_config_load_or_create(jf_config_t *out)
     cJSON *root = cJSON_Parse(buf);
     free(buf);
     if (!root) {
-        ESP_LOGW(TAG, "Malformed %s; using defaults", JF_CFG_PATH);
+        ESP_LOGW(TAG, "Malformed %s; using defaults", cfg_path);
         return ESP_OK;
     }
 
@@ -233,6 +241,6 @@ esp_err_t jf_config_load_or_create(jf_config_t *out)
 
     cJSON_Delete(root);
     ESP_LOGI(TAG, "Loaded %s (%d users, %d libraries, scrape=%d)",
-             JF_CFG_PATH, out->user_count, out->library_count, out->scrape_online);
+             cfg_path, out->user_count, out->library_count, out->scrape_online);
     return ESP_OK;
 }

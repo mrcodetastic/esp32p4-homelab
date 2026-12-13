@@ -12,6 +12,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "ff.h"
+#include "cp_config.h"
 #include "mime_types.h"
 #include "upload_up2k.h"
 #include "usb_storage.h"
@@ -20,6 +21,16 @@ static const char *TAG = "webdav";
 
 #define DAV_BUF_SZ    (64 * 1024)
 #define MAX_DAV_PATH  512
+
+static esp_err_t dav_deny(httpd_req_t *req, const char *user)
+{
+    if (cp_config_has_users() && (!user || !user[0])) {
+        httpd_resp_set_status(req, "401 Unauthorized");
+        httpd_resp_set_hdr(req, "WWW-Authenticate", "Basic realm=\"Copyparty\"");
+        return httpd_resp_send(req, NULL, 0);
+    }
+    return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Forbidden");
+}
 
 static void xml_escape(const char *src, char *dst, size_t dst_len)
 {
@@ -143,10 +154,14 @@ static esp_err_t dav_propfind_handler(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "No storage mounted");
     }
 
-    char rel[MAX_DAV_PATH], ff_path[MAX_DAV_PATH];
-    if (!dav_uri_to_rel(req->uri, rel, sizeof(rel)) ||
-        usb_storage_to_ff_path(rel, ff_path, sizeof(ff_path)) != ESP_OK) {
+    char rel[MAX_DAV_PATH], ff_path[MAX_DAV_PATH], user[32];
+    cp_auth_get_user(req, user, sizeof(user));
+    bool is_vroot = false;
+    if (!dav_uri_to_rel(req->uri, rel, sizeof(rel))) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid path");
+    }
+    if (cp_config_check_access(user, rel, ff_path, sizeof(ff_path), &is_vroot) < CP_PERM_READ) {
+        return dav_deny(req, user);
     }
 
     // Drain request body if any
@@ -187,22 +202,15 @@ static esp_err_t dav_propfind_handler(httpd_req_t *req)
     const char *base_name = is_root ? "dav" : (strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel);
     send_prop_response(req, rel, is_dir, fsize, mtime, base_name);
 
-    if (is_dir && depth > 0) {
-        if (is_root && storage_has_both_mounted()) {
-            send_prop_response(req, "/sd", true, 0, 0, "sd");
+    if (is_vroot && depth > 0) {
+        char names[12][48];
+        int n = cp_config_list_root_entries(user, names, 12);
+        for (int i = 0; i < n; i++) {
+            char vrel[64];
+            snprintf(vrel, sizeof(vrel), "/%s", names[i]);
+            send_prop_response(req, vrel, true, 0, 0, names[i]);
         }
-        if (is_root) {
-            int pslot = usb_storage_get_primary_slot();
-            for (int s = 0; s < USB_MAX_DRIVES; s++) {
-                usb_storage_info_t ui;
-                if (s != pslot && usb_storage_get_slot_info(s, &ui, false)) {
-                    char vrel[16], vname[16];
-                    snprintf(vrel, sizeof(vrel), "/usb%d", s + 1);
-                    snprintf(vname, sizeof(vname), "usb%d", s + 1);
-                    send_prop_response(req, vrel, true, 0, 0, vname);
-                }
-            }
-        }
+    } else if (is_dir && depth > 0) {
         FF_DIR *dir = malloc(sizeof(FF_DIR));
         FILINFO *fno = malloc(sizeof(FILINFO));
         if (dir && fno && f_opendir(dir, ff_path) == FR_OK) {
@@ -230,10 +238,14 @@ static esp_err_t dav_get_head_handler(httpd_req_t *req)
 {
     if (!usb_storage_is_mounted()) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "No storage");
 
-    char rel[MAX_DAV_PATH], ff_path[MAX_DAV_PATH];
-    if (!dav_uri_to_rel(req->uri, rel, sizeof(rel)) ||
-        usb_storage_to_ff_path(rel, ff_path, sizeof(ff_path)) != ESP_OK) {
+    char rel[MAX_DAV_PATH], ff_path[MAX_DAV_PATH], user[32];
+    cp_auth_get_user(req, user, sizeof(user));
+    bool is_vroot = false;
+    if (!dav_uri_to_rel(req->uri, rel, sizeof(rel))) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid path");
+    }
+    if (cp_config_check_access(user, rel, ff_path, sizeof(ff_path), &is_vroot) < CP_PERM_READ) {
+        return dav_deny(req, user);
     }
 
     FILINFO *fno = malloc(sizeof(FILINFO));

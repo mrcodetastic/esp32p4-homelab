@@ -63,24 +63,53 @@
   - **Linux**: `gio mount dav://copyparty.local/dav` (or `davfs2`)
 - **Shortcuts**: `/` (search), `u` (upload), `n` (new folder), `←`/`→` (gallery), `Esc` (close).
 
+### Multi-Volume Storage & `/config` Priority
+The firmware supports **1 MicroSD card (`/sd`) + up to 4 simultaneous USB MSC drives (`/usb0`..`/usb3`)** via a USB hub (`CONFIG_FATFS_VOLUME_COUNT=6`).
+
+- **Virtual Root & Volume Addressing**:
+  - When multiple drives are mounted, the root `/` lists `/sd` and `/usb0`..`/usb3` (and/or configured shares).
+  - Paths in `jellyfin.json` and `copyparty.json` can target a specific drive by mount prefix (`/sd/media/movies`, `/usb0/media/tv`) or by **volume label** (`@MOVIES/media/movies`).
+- **Mandatory `/media` & Per-Drive `/cache`**:
+  - Every mounted drive automatically gets a `/media` directory.
+  - Any drive referenced by a Jellyfin library automatically gets `/cache/images` on **that same drive** for posters and backdrops.
+- **Deterministic `/config` Priority**:
+  1. `/sd/config` if a MicroSD card is mounted.
+  2. Otherwise, the first mounted USB drive (`usb0`..`usb3`) that already contains a `/config` directory.
+  3. Otherwise, `/config` is auto-created on `/sd` (if present) or `/usb0`.
+
+### Optional Copyparty ACLs (`/config/copyparty.json`)
+By default (when `/config/copyparty.json` does not exist), all mounted drives are open read-write (`rw`) with no password. On first boot, `/config/copyparty.example.json` is auto-created as a template—rename or copy it to `/config/copyparty.json` to enable users and per-share permissions across both the **Web UI** (via the Login pill / session cookie) and **WebDAV** (`/dav`, via HTTP Basic Auth):
+
+```json
+{
+  "users": {
+    "admin": "secret123",
+    "guest": ""
+  },
+  "shares": [
+    { "name": "media",  "path": "/usb0/media", "r": ["*"], "rw": ["admin"] },
+    { "name": "sd",     "path": "/sd",         "rw": ["admin"] }
+  ]
+}
+```
+
 ---
 
 ## Jellyfin Media Server (`:8096` + UDP `7359`)
 
 Upload movies and TV shows via Copyparty (`:80`), click **`🎬 ↻`** in the toolbar, and watch them immediately on **Roku** and **Android** Jellyfin apps.
 
-### Mandatory USB Drive Layout
-Whenever a USB drive mounts, the firmware automatically creates these directories if missing:
-
+### Drive Directory Layout
 ```text
-0:/ (USB Drive Root)
+Drive Root (/sd or /usb0../usb3)
 ├── media/
 │   ├── movies/                # Movies (e.g. Big.Buck.Bunny.2008.1080p.mp4 + optional poster.jpg/.srt)
 │   └── tv/                    # TV Shows (e.g. Show Name/Season 01/Show.S01E01.mp4)
-├── config/
+├── config/                    # Active on the highest-priority config drive (see above)
+│   ├── copyparty.example.json # Optional ACL template (rename to copyparty.json to enable)
 │   ├── jellyfin.json          # Auto-created on first mount; editable via Copyparty
 │   └── adblock.json           # AdBlocker settings & custom block/allow lists
-└── cache/
+└── cache/                     # Per-drive cache for Jellyfin thumbnails + AdBlocker snapshot
     ├── userdata.json          # Watched status & resume position (ticks)
     ├── adblock_hashes.bin     # Compiled DNS blocklist snapshot (<1s boot restore)
     └── images/                # Cached TMDB / TVMaze posters & backdrops
@@ -184,10 +213,10 @@ esp32p4-homelab/
 ├── docs/images/                  # Architecture, Wi-Fi flow, & live screenshots
 └── main/
     ├── main.c                    # Startup orchestration
-    ├── usb_storage.c / .h        # USB Host MSC, mandatory /media /config /cache bootstrap
+    ├── usb_storage.c / .h        # Multi-volume SD (/sd) + USB hub (/usb0../usb3), /config priority
     ├── net_manager.c / .h        # Ethernet EMAC, mDNS, SNTP
     ├── wifi_config.c / wifi_manager.c / wifi_admin_http.c / dns_captive.c
-    ├── http_server.c / upload_up2k.c / mime_types.c
+    ├── http_server.c / upload_up2k.c / webdav.c / cp_config.c / .h / mime_types.c
     ├── jf_config.c / jf_probe.c / jf_catalog.c / jf_scraper.c / jf_discovery.c / jf_server.c
     ├── adblock_store.c / adblock_dns.c / adblock_http.c
     └── web/                      # Embedded gzipped SPAs (index.html, wifi_admin.html, adblock.html)

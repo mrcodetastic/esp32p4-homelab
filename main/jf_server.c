@@ -449,10 +449,10 @@ static esp_err_t jf_dispatch(httpd_req_t *req)
                 char img_path[280] = {0};
                 if (is_bdrop) {
                     if (it.local_backdrop[0]) strlcpy(img_path, it.local_backdrop, sizeof(img_path));
-                    else if (it.has_backdrop_img) snprintf(img_path, sizeof(img_path), "0:/cache/images/%s_backdrop.jpg", it.id);
+                    else if (it.has_backdrop_img) snprintf(img_path, sizeof(img_path), "%u:/cache/images/%s_backdrop.jpg", (unsigned)it.vol_pdrv, it.id);
                 } else {
                     if (it.local_primary[0]) strlcpy(img_path, it.local_primary, sizeof(img_path));
-                    else if (it.has_primary_img) snprintf(img_path, sizeof(img_path), "0:/cache/images/%s_primary.jpg", it.id);
+                    else if (it.has_primary_img) snprintf(img_path, sizeof(img_path), "%u:/cache/images/%s_primary.jpg", (unsigned)it.vol_pdrv, it.id);
                 }
                 if (img_path[0]) {
                     return stream_ff_file(req, img_path, "image/jpeg", is_head);

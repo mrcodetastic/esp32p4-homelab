@@ -12,6 +12,7 @@
 #include "ff.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "cp_config.h"
 #include "mime_types.h"
 #include "usb_storage.h"
 
@@ -182,10 +183,13 @@ esp_err_t upload_handler_init(httpd_req_t *req)
         return send_json_error(req, "400 Bad Request", "Missing path or size");
     }
 
+    char user[32];
+    cp_auth_get_user(req, user, sizeof(user));
     char ff_path[MAX_FF_PATH];
-    if (usb_storage_to_ff_path(j_path->valuestring, ff_path, sizeof(ff_path)) != ESP_OK) {
+    bool is_vroot = false;
+    if (cp_config_check_access(user, j_path->valuestring, ff_path, sizeof(ff_path), &is_vroot) < CP_PERM_RW || is_vroot) {
         cJSON_Delete(root);
-        return send_json_error(req, "400 Bad Request", "Invalid path");
+        return send_json_error(req, "403 Forbidden", "Write permission denied");
     }
 
     uint64_t total_size = (uint64_t)j_size->valuedouble;
@@ -452,12 +456,15 @@ esp_err_t upload_handler_raw_put(httpd_req_t *req)
     memcpy(encoded, raw_sub, raw_len);
     encoded[raw_len] = '\0';
 
+    char user[32];
+    cp_auth_get_user(req, user, sizeof(user));
     char decoded[MAX_FF_PATH];
     cp_url_decode(encoded, decoded, sizeof(decoded));
 
     char ff_path[MAX_FF_PATH];
-    if (usb_storage_to_ff_path(decoded, ff_path, sizeof(ff_path)) != ESP_OK || strlen(ff_path) <= 3) {
-        return send_json_error(req, "400 Bad Request", "Invalid target path");
+    bool is_vroot = false;
+    if (cp_config_check_access(user, decoded, ff_path, sizeof(ff_path), &is_vroot) < CP_PERM_RW || is_vroot || strlen(ff_path) <= 3) {
+        return send_json_error(req, "403 Forbidden", "Write permission denied");
     }
 
     cp_mkdir_parents(ff_path);

@@ -10,6 +10,7 @@ idf_component_register(
         "mime_types.c"
         "upload_up2k.c"
         "http_server.c"
+        "cp_config.c"
         "jf_config.c"
         "jf_probe.c"
         "jf_catalog.c"

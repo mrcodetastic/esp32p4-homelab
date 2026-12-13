@@ -38,6 +38,7 @@ typedef struct {
     uint16_t episode_num;
     uint64_t file_size;
     int64_t mtime;
+    uint8_t vol_pdrv;
     jf_media_probe_t probe;
     bool has_primary_img;
     bool has_backdrop_img;

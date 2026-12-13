@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 #include "ff.h"
 #include "adblock_http.h"
+#include "cp_config.h"
 #include "mime_types.h"
 #include "webdav.h"
 #include "jf_catalog.h"
@@ -193,7 +194,7 @@ static esp_err_t api_info_handler(httpd_req_t *req)
              esc_label,
              esc_vendor,
              esc_prod,
-             usb_storage_get_mounted_count(),
+             1,
              disk.total_bytes,
              disk.free_bytes);
 
@@ -229,9 +230,28 @@ static esp_err_t api_ls_handler(httpd_req_t *req)
         return httpd_resp_sendstr(req, resp);
     }
 
-    char ff_path[MAX_FF_PATH];
-    if (usb_storage_to_ff_path(rel_path, ff_path, sizeof(ff_path)) != ESP_OK) {
-        return send_json_error(req, "400 Bad Request", "Invalid path");
+    char user[32], ff_path[MAX_FF_PATH];
+    cp_auth_get_user(req, user, sizeof(user));
+    bool is_vroot = false;
+    cp_perm_t perm = cp_config_check_access(user, rel_path, ff_path, sizeof(ff_path), &is_vroot);
+    if (perm < CP_PERM_READ) {
+        return send_json_error(req, cp_config_has_users() && !user[0] ? "401 Unauthorized" : "403 Forbidden", "Access denied");
+    }
+
+    if (is_vroot) {
+        char names[12][48];
+        int n = cp_config_list_root_entries(user, names, 12);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        httpd_resp_sendstr_chunk(req, "{\"ok\":true,\"mounted\":true,\"path\":\"/\",\"entries\":[");
+        for (int i = 0; i < n; i++) {
+            char row[160];
+            snprintf(row, sizeof(row), "%s{\"name\":\"%s\",\"is_dir\":true,\"size\":0,\"mtime\":0,\"mime\":\"inode/directory\"}",
+                     i ? "," : "", names[i]);
+            httpd_resp_sendstr_chunk(req, row);
+        }
+        httpd_resp_sendstr_chunk(req, "]}");
+        return httpd_resp_sendstr_chunk(req, NULL);
     }
 
     FF_DIR *dir = malloc(sizeof(FF_DIR));
@@ -266,25 +286,6 @@ static esp_err_t api_ls_handler(httpd_req_t *req)
     bool first = true;
     char esc_name[600];
     char item[768];
-
-    if (strcmp(rel_path, "/") == 0 && storage_has_both_mounted()) {
-        httpd_resp_sendstr_chunk(req, "{\"name\":\"sd\",\"is_dir\":true,\"size\":0,\"mtime\":0,\"mime\":\"inode/directory\"}");
-        first = false;
-    }
-    if (strcmp(rel_path, "/") == 0) {
-        int pslot = usb_storage_get_primary_slot();
-        for (int s = 0; s < USB_MAX_DRIVES; s++) {
-            usb_storage_info_t ui;
-            if (s != pslot && usb_storage_get_slot_info(s, &ui, false)) {
-                char vitem[128];
-                snprintf(vitem, sizeof(vitem),
-                         "%s{\"name\":\"usb%d\",\"is_dir\":true,\"size\":0,\"mtime\":0,\"mime\":\"inode/directory\"}",
-                         first ? "" : ",", s + 1);
-                httpd_resp_sendstr_chunk(req, vitem);
-                first = false;
-            }
-        }
-    }
 
     while (1) {
         fr = f_readdir(dir, fno);
@@ -470,9 +471,28 @@ static esp_err_t api_search_handler(httpd_req_t *req)
         return send_json_error(req, "400 Bad Request", "Empty search query");
     }
 
-    char ff_path[MAX_FF_PATH];
-    if (usb_storage_to_ff_path(rel_path, ff_path, sizeof(ff_path)) != ESP_OK) {
-        return send_json_error(req, "400 Bad Request", "Invalid path");
+    char user[32], ff_path[MAX_FF_PATH];
+    cp_auth_get_user(req, user, sizeof(user));
+    bool is_vroot = false;
+    cp_perm_t perm = cp_config_check_access(user, rel_path, ff_path, sizeof(ff_path), &is_vroot);
+    if (perm < CP_PERM_READ) {
+        return send_json_error(req, cp_config_has_users() && !user[0] ? "401 Unauthorized" : "403 Forbidden", "Access denied");
+    }
+
+    if (is_vroot) {
+        char names[12][48];
+        int n = cp_config_list_root_entries(user, names, 12);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        httpd_resp_sendstr_chunk(req, "{\"ok\":true,\"mounted\":true,\"path\":\"/\",\"entries\":[");
+        for (int i = 0; i < n; i++) {
+            char row[160];
+            snprintf(row, sizeof(row), "%s{\"name\":\"%s\",\"is_dir\":true,\"size\":0,\"mtime\":0,\"mime\":\"inode/directory\"}",
+                     i ? "," : "", names[i]);
+            httpd_resp_sendstr_chunk(req, row);
+        }
+        httpd_resp_sendstr_chunk(req, "]}");
+        return httpd_resp_sendstr_chunk(req, NULL);
     }
 
     httpd_resp_set_type(req, "application/json");
@@ -743,9 +763,11 @@ static esp_err_t download_handler(httpd_req_t *req)
     char decoded[MAX_FF_PATH];
     cp_url_decode(encoded, decoded, sizeof(decoded));
 
-    char ff_path[MAX_FF_PATH];
-    if (usb_storage_to_ff_path(decoded, ff_path, sizeof(ff_path)) != ESP_OK || strlen(ff_path) <= 3) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid path");
+    char user[32], ff_path[MAX_FF_PATH];
+    cp_auth_get_user(req, user, sizeof(user));
+    bool is_vroot = false;
+    if (cp_config_check_access(user, decoded, ff_path, sizeof(ff_path), &is_vroot) < CP_PERM_READ || is_vroot || strlen(ff_path) <= 3) {
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Access denied");
         return ESP_FAIL;
     }
 
@@ -971,7 +993,7 @@ esp_err_t copyparty_httpd_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = CONFIG_COPYPARTY_HTTP_PORT;
     cfg.max_open_sockets = 8;
-    cfg.max_uri_handlers = 48;
+    cfg.max_uri_handlers = 54;
     cfg.stack_size = 16384;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 15;
@@ -1008,6 +1030,7 @@ esp_err_t copyparty_httpd_start(void)
     ESP_RETURN_ON_ERROR(adblock_http_register_handlers(server), TAG, "adblock_http_register_handlers failed");
 #endif
     ESP_RETURN_ON_ERROR(webdav_register_handlers(server), TAG, "webdav_register_handlers failed");
+    ESP_RETURN_ON_ERROR(cp_auth_register_handlers(server), TAG, "cp_auth_register_handlers failed");
 
     // Register wildcard SPA & captive-portal fallback last
     const httpd_uri_t fallback = { .uri = "/*", .method = HTTP_GET, .handler = ui_handler };
