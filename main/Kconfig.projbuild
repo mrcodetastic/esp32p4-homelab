@@ -1,0 +1,130 @@
+menu "ESP32-P4 Copyparty Configuration"
+
+    menu "Server & Discovery"
+        config COPYPARTY_HTTP_PORT
+            int "HTTP Server Port"
+            default 80
+            range 1 65535
+            help
+                TCP port for the Copyparty HTTP server (default 80; classic copyparty uses 3923).
+
+        config COPYPARTY_MDNS_HOSTNAME
+            string "mDNS Hostname"
+            default "copyparty"
+            help
+                mDNS hostname advertised on the LAN (accessible at http://<hostname>.local).
+
+        config COPYPARTY_MDNS_INSTANCE
+            string "mDNS Instance Name"
+            default "ESP32-P4 Copyparty"
+            help
+                Friendly service name advertised via mDNS.
+
+        config COPYPARTY_SNTP_SERVER
+            string "SNTP Server"
+            default "pool.ntp.org"
+            help
+                NTP server used to sync system clock for accurate file timestamps on exFAT.
+
+        config COPYPARTY_TIMEZONE
+            string "POSIX Timezone String"
+            default "UTC0"
+            help
+                POSIX TZ string (e.g. UTC0, EST5EDT,M3.2.0,M11.1.0, CET-1CEST,M3.5.0,M10.5.0/3).
+    endmenu
+
+    menu "Ethernet Hardware (ESP32-P4 EMAC)"
+        choice COPYPARTY_ETH_PHY_MODEL
+            prompt "Ethernet PHY Model"
+            default COPYPARTY_ETH_PHY_IP101
+            help
+                Select the RMII Ethernet PHY chip on your ESP32-P4 board.
+
+            config COPYPARTY_ETH_PHY_IP101
+                bool "IP101 (ESP32-P4-Function-EV-Board / Waveshare)"
+            config COPYPARTY_ETH_PHY_GENERIC
+                bool "Generic 802.3 PHY"
+            config COPYPARTY_ETH_PHY_RTL8201
+                bool "RTL8201 / SR8201"
+            config COPYPARTY_ETH_PHY_LAN87XX
+                bool "LAN87xx (LAN8720/LAN8742)"
+            config COPYPARTY_ETH_PHY_DP83848
+                bool "DP83848"
+            config COPYPARTY_ETH_PHY_KSZ80XX
+                bool "KSZ80xx"
+        endchoice
+
+        config COPYPARTY_ETH_MDC_GPIO
+            int "Ethernet SMI MDC GPIO"
+            default 31
+            range 0 54
+
+        config COPYPARTY_ETH_MDIO_GPIO
+            int "Ethernet SMI MDIO GPIO"
+            default 52
+            range 0 54
+
+        config COPYPARTY_ETH_PHY_RST_GPIO
+            int "Ethernet PHY Reset GPIO (-1 to disable)"
+            default 51
+            range -1 54
+
+        config COPYPARTY_ETH_PHY_ADDR
+            int "Ethernet PHY Address (-1 for auto)"
+            default 1
+            range -1 31
+    endmenu
+
+    menu "USB Host Storage"
+        config COPYPARTY_USB_VBUS_GPIO
+            int "USB VBUS Power Enable GPIO (-1 if always powered)"
+            default -1
+            range -1 54
+            help
+                Optional GPIO to drive HIGH to enable 5V VBUS power to the USB Host port.
+                Leave at -1 if VBUS is hardware-enabled or externally powered (recommended for USB HDDs).
+    endmenu
+
+    menu "Wi-Fi & Captive Portal (ESP32-C6 esp-hosted)"
+        config COPYPARTY_WIFI_DEFAULT_AP_SSID
+            string "Default Setup AP SSID"
+            default "Copyparty-Setup"
+            help
+                Wi-Fi SSID broadcast on first boot (before Wi-Fi is configured) or after factory reset.
+
+        config COPYPARTY_WIFI_DEFAULT_AP_PASS
+            string "Default Setup AP Password (blank = open, or >=8 chars)"
+            default ""
+            help
+                Initial password for the first-boot Setup AP. Leave blank for an open captive portal AP.
+
+        config COPYPARTY_WIFI_ADMIN_URL
+            string "Wi-Fi Admin Configuration URL Path"
+            default "/wifi-admin"
+            help
+                Dedicated URL path for password-protected Wi-Fi configuration (must start with '/').
+
+        config COPYPARTY_WIFI_ADMIN_DEFAULT_PASS
+            string "Initial Wi-Fi Admin Password"
+            default "copyparty"
+            help
+                Default password required to access the Wi-Fi Admin configuration page before the user changes it in NVS.
+
+        config COPYPARTY_WIFI_STA_FALLBACK_SEC
+            int "STA Connect Timeout Before Setup AP Fallback (seconds, 0=never)"
+            default 30
+            range 0 300
+            help
+                In STA-only mode, if Ethernet has no IP and Wi-Fi fails to connect within this many seconds,
+                temporarily start the Setup AP so you can reconfigure Wi-Fi without reflashing.
+
+        config COPYPARTY_FACTORY_RESET_GPIO
+            int "Wi-Fi & Admin Password Factory Reset Button GPIO (-1 to disable)"
+            default -1
+            range -1 54
+            help
+                Optional active-LOW button GPIO: hold for 5 seconds to reset Wi-Fi settings and admin password
+                back to defaults and launch the Setup AP. (Avoid GPIO 35 on ESP32-P4-NANO as it is Ethernet TXD1.)
+    endmenu
+
+endmenu

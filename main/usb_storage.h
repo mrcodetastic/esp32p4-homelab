@@ -1,0 +1,53 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define USB_MOUNT_POINT "/usb0"
+
+typedef struct {
+    bool mounted;
+    bool ejected;
+    char fs_type[16];     // "exFAT", "FAT32", "FAT16", "FAT12", "Unknown"
+    char label[32];
+    char vendor[32];
+    char product[32];
+    uint32_t sector_size;
+    uint64_t total_bytes;
+    uint64_t free_bytes;
+} usb_storage_info_t;
+
+/**
+ * @brief Start USB Host stack and MSC exFAT/FAT auto-mounter.
+ */
+esp_err_t usb_storage_init(void);
+
+/**
+ * @brief Check if a USB mass storage volume is currently mounted.
+ */
+bool usb_storage_is_mounted(void);
+
+/**
+ * @brief Get current USB storage metadata & free space (refreshes free space if refresh_space=true).
+ */
+void usb_storage_get_info(usb_storage_info_t *out, bool refresh_space);
+
+/**
+ * @brief Safely unmount the USB drive so it can be unplugged without corruption.
+ */
+esp_err_t usb_storage_eject(void);
+
+/**
+ * @brief Convert a relative web path (e.g. "/movies/demo.mkv") to a FatFs drive path ("0:/movies/demo.mkv").
+ *        Rejects path traversal ("..").
+ */
+esp_err_t usb_storage_to_ff_path(const char *rel_path, char *out_buf, size_t out_len);
+
+#ifdef __cplusplus
+}
+#endif

@@ -1,0 +1,32 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "net_manager.c"
+        "usb_storage.c"
+        "wifi_config.c"
+        "dns_captive.c"
+        "wifi_manager.c"
+        "wifi_admin_http.c"
+        "mime_types.c"
+        "upload_up2k.c"
+        "http_server.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        nvs_flash
+        esp_eth
+        esp_wifi
+        esp_netif
+        esp_event
+        esp_http_server
+        esp_timer
+        driver
+        fatfs
+        usb
+        usb_host_msc
+        mdns
+        json
+        lwip
+    EMBED_FILES
+        "web/index.html.gz"
+        "web/wifi_admin.html.gz"
+)

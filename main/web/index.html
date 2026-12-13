@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>copyparty // esp32-p4</title>
+<style>
+:root{
+  --bg:#121318;--bg2:#1a1c24;--bg3:#232633;--bd:#2e3244;
+  --fg:#e6e8f0;--fg2:#9aa0b8;--acc:#f5a623;--acc2:#4cc9f0;
+  --ok:#4ade80;--err:#f87171;--warn:#fbbf24;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.45 var(--sans)}
+a{color:var(--acc2);text-decoration:none}
+a:hover{text-decoration:underline}
+button,input{font:inherit;color:inherit}
+button{
+  background:var(--bg3);border:1px solid var(--bd);color:var(--fg);
+  padding:5px 10px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;
+  transition:background .12s,border-color .12s;
+}
+button:hover{background:#2d3142;border-color:#454b66}
+button.primary{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+button.primary:hover{background:#ffba42}
+button.danger{color:var(--err);border-color:#5b2b32}
+button.danger:hover{background:#3b1d22}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=text]{
+  background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;outline:none;
+}
+input[type=text]:focus{border-color:var(--acc2)}
+
+header{
+  background:var(--bg2);border-bottom:1px solid var(--bd);padding:10px 16px;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;
+}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-weight:700;font-size:16px}
+.brand .tag{background:var(--acc);color:#111;padding:2px 7px;border-radius:4px;font-size:11px}
+.pills{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;font-family:var(--mono)}
+.pill{
+  background:var(--bg3);border:1px solid var(--bd);border-radius:20px;padding:4px 10px;
+  display:inline-flex;align-items:center;gap:6px;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--err);display:inline-block}
+.dot.ok{background:var(--ok)}
+.dot.warn{background:var(--warn)}
+.bar-wrap{width:70px;height:6px;background:#111;border-radius:3px;overflow:hidden;display:inline-block}
+.bar-fill{height:100%;background:var(--acc2);transition:width .3s}
+
+.toolbar{
+  padding:10px 16px;background:var(--bg2);border-bottom:1px solid var(--bd);
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;
+}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-family:var(--mono);font-size:13px}
+.crumbs a{padding:3px 6px;border-radius:4px;color:var(--fg)}
+.crumbs a:hover{background:var(--bg3);text-decoration:none}
+.crumbs .sep{color:var(--fg2)}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.search-box{display:flex;align-items:center;gap:4px}
+.search-box input{width:200px}
+
+main{max-width:1360px;margin:0 auto;padding:14px 16px 80px}
+.drop-overlay{
+  position:fixed;inset:0;background:rgba(18,19,24,.88);border:3px dashed var(--acc);
+  display:none;align-items:center;justify-content:center;z-index:90;pointer-events:none;
+}
+.drop-overlay.show{display:flex}
+.drop-overlay div{font-size:22px;font-family:var(--mono);color:var(--acc);text-align:center}
+
+.banner{
+  background:var(--bg2);border:1px solid var(--bd);border-radius:8px;padding:28px;text-align:center;
+  margin:24px 0;color:var(--fg2);
+}
+.banner h2{margin:0 0 8px;color:var(--fg);font-family:var(--mono)}
+
+.up-panel{
+  background:var(--bg2);border:1px solid var(--bd);border-radius:8px;margin-bottom:14px;
+  overflow:hidden;display:none;
+}
+.up-panel.show{display:block}
+.up-head{
+  padding:8px 12px;background:var(--bg3);display:flex;justify-content:space-between;align-items:center;
+  font-family:var(--mono);font-size:12px;
+}
+.up-list{max-height:220px;overflow-y:auto}
+.up-item{
+  padding:7px 12px;border-top:1px solid var(--bd);display:grid;
+  grid-template-columns:1fr 140px 90px 28px;gap:10px;align-items:center;font-size:12px;font-family:var(--mono);
+}
+.up-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.up-prog{height:6px;background:#111;border-radius:3px;overflow:hidden}
+.up-prog>div{height:100%;background:var(--ok);transition:width .15s}
+.up-prog.err>div{background:var(--err)}
+
+table{width:100%;border-collapse:collapse;background:var(--bg2);border:1px solid var(--bd);border-radius:8px;overflow:hidden}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--bd)}
+th{background:var(--bg3);font-family:var(--mono);font-size:12px;color:var(--fg2);cursor:pointer;user-select:none}
+th:hover{color:var(--fg)}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#1f2230}
+.col-chk{width:30px}
+.col-size{width:110px;text-align:right;font-family:var(--mono);font-size:12px;color:var(--fg2)}
+.col-time{width:155px;font-family:var(--mono);font-size:12px;color:var(--fg2)}
+.col-act{width:165px;text-align:right;white-space:nowrap}
+.entry-link{display:inline-flex;align-items:center;gap:8px;color:var(--fg);font-weight:500;word-break:break-all}
+.entry-link.dir{color:var(--acc)}
+.icon{width:18px;text-align:center;flex-shrink:0}
+.row-btn{padding:3px 6px;font-size:12px;margin-left:2px}
+
+.grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:10px;
+}
+.card{
+  background:var(--bg2);border:1px solid var(--bd);border-radius:8px;overflow:hidden;
+  display:flex;flex-direction:column;cursor:pointer;transition:border-color .12s;
+}
+.card:hover{border-color:var(--acc2)}
+.card-thumb{
+  height:120px;background:#0e0f13;display:flex;align-items:center;justify-content:center;
+  font-size:36px;overflow:hidden;
+}
+.card-thumb img{width:100%;height:100%;object-fit:cover}
+.card-meta{padding:8px;font-size:12px}
+.card-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.card-sub{color:var(--fg2);font-family:var(--mono);font-size:11px;margin-top:2px}
+
+.modal{
+  position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;
+  z-index:100;padding:16px;
+}
+.modal.show{display:flex}
+.modal-box{
+  background:var(--bg2);border:1px solid var(--bd);border-radius:10px;max-width:95vw;max-height:92vh;
+  display:flex;flex-direction:column;overflow:hidden;min-width:320px;
+}
+.modal-head{
+  padding:10px 14px;background:var(--bg3);display:flex;align-items:center;justify-content:space-between;gap:12px;
+  font-family:var(--mono);font-size:13px;
+}
+.modal-body{padding:12px;overflow:auto;display:flex;align-items:center;justify-content:center;background:#0d0e12}
+.modal-body img{max-width:88vw;max-height:78vh;object-fit:contain}
+.modal-body video{max-width:88vw;max-height:78vh;background:#000}
+.modal-body audio{width:min(520px,82vw)}
+.modal-body pre{
+  margin:0;width:min(900px,86vw);max-height:76vh;overflow:auto;text-align:left;
+  font:13px/1.5 var(--mono);color:var(--fg);white-space:pre-wrap;word-break:break-word;
+}
+
+.toast{
+  position:fixed;bottom:18px;right:18px;background:var(--bg3);border:1px solid var(--acc2);
+  padding:10px 14px;border-radius:8px;font-family:var(--mono);font-size:12px;z-index:120;
+  display:none;max-width:360px;
+}
+.toast.show{display:block}
+@media(max-width:720px){
+  .col-time{display:none}
+  .search-box input{width:140px}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span>copyparty</span>
+    <span class="tag">ESP32-P4</span>
+  </div>
+  <div class="pills">
+    <span class="pill" id="disk-pill" title="USB Mass Storage status">
+      <span class="dot" id="disk-dot"></span>
+      <span id="disk-text">No USB drive</span>
+      <span class="bar-wrap" id="disk-bar-wrap" style="display:none"><span class="bar-fill" id="disk-bar"></span></span>
+      <button id="btn-eject" style="display:none;padding:2px 7px;font-size:11px" title="Safely unmount USB HDD">⏏ Eject</button>
+    </span>
+    <span class="pill" id="sys-pill" title="ESP32-P4 Network & Clock">
+      <span id="sys-text">loading...</span>
+    </span>
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="crumbs" id="crumbs"></div>
+  <div class="actions">
+    <div class="search-box">
+      <input type="text" id="filter-input" placeholder="Filter or search... (/)">
+      <button id="btn-search" title="Recursive search across USB HDD">🔍</button>
+    </div>
+    <button id="btn-view" title="Toggle List / Grid view">▦ Grid</button>
+    <button class="primary" id="btn-upload">⬆ Upload</button>
+    <button id="btn-updir" title="Upload an entire folder">📁+ Folder</button>
+    <button id="btn-mkdir">+ New Dir</button>
+    <button id="btn-del-sel" class="danger" style="display:none">🗑 Delete (<span id="sel-cnt">0</span>)</button>
+    <button id="btn-refresh" title="Refresh">↻</button>
+  </div>
+</div>
+
+<input type="file" id="file-picker" multiple style="display:none">
+<input type="file" id="dir-picker" webkitdirectory multiple style="display:none">
+
+<main>
+  <div class="up-panel" id="up-panel">
+    <div class="up-head">
+      <span id="up-summary">Uploads</span>
+      <div>
+        <span id="up-speed" style="color:var(--acc2);margin-right:10px"></span>
+        <button id="btn-up-clear" style="padding:2px 7px;font-size:11px">Clear</button>
+      </div>
+    </div>
+    <div class="up-list" id="up-list"></div>
+  </div>
+
+  <div id="content"></div>
+</main>
+
+<div class="drop-overlay" id="drop-overlay">
+  <div>⬇ Drop files or folders to upload (resumable up2k chunks)</div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <span id="modal-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+      <div style="display:flex;gap:6px;flex-shrink:0">
+        <button id="modal-prev">◀</button>
+        <button id="modal-next">▶</button>
+        <a id="modal-dl" download><button>⬇ Download</button></a>
+        <button id="modal-close">✕</button>
+      </div>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let curPath = '/';
+  let entries = [];
+  let searchMode = false;
+  let sortKey = 'name';
+  let sortAsc = true;
+  let gridMode = false;
+  let selected = new Set();
+  let previewList = [];
+  let previewIdx = -1;
+
+  const upQueue = [];
+  let upRunning = false;
+
+  function toast(msg, ms = 2600) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
+  function fmtBytes(b) {
+    if (b === 0) return '0 B';
+    const u = ['B','KB','MB','GB','TB'];
+    const i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+    return (b / Math.pow(1024, i)).toFixed(i ? 1 : 0) + ' ' + u[i];
+  }
+
+  function fmtTime(sec) {
+    if (!sec) return '—';
+    const d = new Date(sec * 1000);
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function joinPath(base, name) {
+    if (base === '/' || base === '') return '/' + name.replace(/^\/+/, '');
+    return base.replace(/\/+$/, '') + '/' + name.replace(/^\/+/, '');
+  }
+
+  function encPath(p) {
+    return p.split('/').map(encodeURIComponent).join('/');
+  }
+
+  function fileIcon(e) {
+    if (e.is_dir) return '📁';
+    const m = e.mime || '';
+    if (m.startsWith('image/')) return '🖼️';
+    if (m.startsWith('video/')) return '🎬';
+    if (m.startsWith('audio/')) return '🎵';
+    if (m.startsWith('text/') || m === 'application/json') return '📄';
+    if (m === 'application/pdf') return '📕';
+    if (m.includes('zip') || m.includes('tar') || m.includes('gzip') || m.includes('7z')) return '📦';
+    return '📃';
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  async function refreshInfo() {
+    try {
+      const r = await fetch('/api/info');
+      const d = await r.json();
+      const dot = $('disk-dot');
+      if (d.disk && d.disk.mounted) {
+        dot.className = 'dot ok';
+        const used = Math.max(0, d.disk.total_bytes - d.disk.free_bytes);
+        const pct = d.disk.total_bytes ? Math.round((used / d.disk.total_bytes) * 100) : 0;
+        const label = d.disk.label || d.disk.product || 'USB HDD';
+        $('disk-text').textContent = `${label} [${d.disk.fs_type}] ${fmtBytes(d.disk.free_bytes)} free`;
+        $('disk-bar-wrap').style.display = 'inline-block';
+        $('disk-bar').style.width = pct + '%';
+        $('btn-eject').style.display = 'inline-flex';
+      } else {
+        dot.className = d.disk && d.disk.ejected ? 'dot warn' : 'dot';
+        $('disk-text').textContent = (d.disk && d.disk.ejected) ? 'Safely Ejected' : 'No USB HDD';
+        $('disk-bar-wrap').style.display = 'none';
+        $('btn-eject').style.display = 'none';
+      }
+      const host = d.net ? `${d.net.hostname}.local` : '';
+      const clk = d.sntp_synced ? d.time.slice(11, 16) : 'no-ntp';
+      $('sys-text').textContent = `${host} · ${d.net?.ip || ''} · PSRAM ${fmtBytes(d.psram_free)} · ${clk}`;
+    } catch (_) {}
+  }
+
+  function renderCrumbs() {
+    const parts = curPath.split('/').filter(Boolean);
+    let html = `<a href="#/" data-p="/">/</a>`;
+    let acc = '';
+    for (const part of parts) {
+      acc += '/' + part;
+      html += `<span class="sep">/</span><a href="#${encPath(acc)}" data-p="${escHtml(acc)}">${escHtml(part)}</a>`;
+    }
+    if (searchMode) {
+      html += `<span class="sep">·</span><span style="color:var(--acc)">Search Results</span>`;
+    }
+    $('crumbs').innerHTML = html;
+    $('crumbs').querySelectorAll('a').forEach(a => {
+      a.onclick = ev => { ev.preventDefault(); navigate(a.dataset.p); };
+    });
+  }
+
+  async function navigate(path) {
+    curPath = path || '/';
+    searchMode = false;
+    selected.clear();
+    updateSelBar();
+    location.hash = '#' + encPath(curPath);
+    renderCrumbs();
+    $('content').innerHTML = `<div class="banner">Loading...</div>`;
+    try {
+      const r = await fetch('/api/ls?path=' + encodeURIComponent(curPath));
+      const d = await r.json();
+      if (!d.ok) {
+        $('content').innerHTML = `<div class="banner"><h2>Error</h2>${escHtml(d.error || 'Failed to list directory')}</div>`;
+        return;
+      }
+      if (!d.mounted) {
+        $('content').innerHTML = `<div class="banner"><h2>${d.ejected ? 'USB HDD Safely Ejected' : 'No USB Drive Connected'}</h2>
+          <p>Plug an <b>exFAT</b> or <b>FAT32</b> formatted USB HDD/SSD into the ESP32-P4 USB Host port, then click Refresh.</p></div>`;
+        return;
+      }
+      entries = (d.entries || []).map(e => ({ ...e, path: joinPath(curPath, e.name) }));
+      renderEntries();
+    } catch (e) {
+      $('content').innerHTML = `<div class="banner"><h2>Connection Error</h2>${escHtml(e.message)}</div>`;
+    }
+  }
+
+  async function doSearch() {
+    const q = $('filter-input').value.trim();
+    if (!q) { navigate(curPath); return; }
+    searchMode = true;
+    selected.clear();
+    updateSelBar();
+    renderCrumbs();
+    $('content').innerHTML = `<div class="banner">Searching USB HDD for "${escHtml(q)}"...</div>`;
+    try {
+      const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&path=${encodeURIComponent(curPath)}`);
+      const d = await r.json();
+      entries = d.results || [];
+      renderEntries();
+      if (d.truncated) toast('Showing first 200 matches');
+    } catch (e) {
+      toast('Search failed: ' + e.message);
+    }
+  }
+
+  function getVisibleEntries() {
+    const q = searchMode ? '' : $('filter-input').value.trim().toLowerCase();
+    let list = entries.filter(e => !q || e.name.toLowerCase().includes(q));
+    list.sort((a, b) => {
+      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+      let v = 0;
+      if (sortKey === 'size') v = a.size - b.size;
+      else if (sortKey === 'mtime') v = a.mtime - b.mtime;
+      else v = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      return sortAsc ? v : -v;
+    });
+    return list;
+  }
+
+  function updateSelBar() {
+    $('sel-cnt').textContent = selected.size;
+    $('btn-del-sel').style.display = selected.size > 0 ? 'inline-flex' : 'none';
+  }
+
+  function renderEntries() {
+    const list = getVisibleEntries();
+    if (!list.length) {
+      $('content').innerHTML = `<div class="banner"><h2>Empty</h2><p>Drag & drop files or folders here to upload.</p></div>`;
+      return;
+    }
+
+    if (gridMode) {
+      let html = '<div class="grid">';
+      list.forEach((e, idx) => {
+        const isImg = !e.is_dir && e.mime && e.mime.startsWith('image/');
+        const thumb = isImg
+          ? `<img loading="lazy" src="/dl${encPath(e.path)}" alt="">`
+          : `<span>${fileIcon(e)}</span>`;
+        html += `<div class="card" data-idx="${idx}">
+          <div class="card-thumb">${thumb}</div>
+          <div class="card-meta">
+            <div class="card-name" title="${escHtml(e.path)}">${escHtml(e.name)}</div>
+            <div class="card-sub">${e.is_dir ? 'DIR' : fmtBytes(e.size)}</div>
+          </div>
+        </div>`;
+      });
+      html += '</div>';
+      $('content').innerHTML = html;
+      $('content').querySelectorAll('.card').forEach(el => {
+        el.onclick = () => openEntry(list[Number(el.dataset.idx)], list);
+      });
+      return;
+    }
+
+    const arrow = k => sortKey === k ? (sortAsc ? ' ▲' : ' ▼') : '';
+    let html = `<table><thead><tr>
+      <th class="col-chk"><input type="checkbox" id="chk-all"></th>
+      <th data-sort="name">Name${arrow('name')}</th>
+      <th class="col-size" data-sort="size">Size${arrow('size')}</th>
+      <th class="col-time" data-sort="mtime">Modified${arrow('mtime')}</th>
+      <th class="col-act">Actions</th>
+    </tr></thead><tbody>`;
+
+    list.forEach((e, idx) => {
+      const checked = selected.has(e.path) ? 'checked' : '';
+      const display = searchMode ? e.path : e.name;
+      html += `<tr data-idx="${idx}">
+        <td class="col-chk"><input type="checkbox" class="row-chk" data-p="${escHtml(e.path)}" ${checked}></td>
+        <td><a href="#" class="entry-link ${e.is_dir ? 'dir' : ''}" data-idx="${idx}">
+          <span class="icon">${fileIcon(e)}</span><span>${escHtml(display)}</span>
+        </a></td>
+        <td class="col-size">${e.is_dir ? '—' : fmtBytes(e.size)}</td>
+        <td class="col-time">${fmtTime(e.mtime)}</td>
+        <td class="col-act">
+          ${e.is_dir ? '' : `<a href="/dl${encPath(e.path)}?dl=1"><button class="row-btn" title="Download">⬇</button></a>`}
+          <button class="row-btn act-ren" data-p="${escHtml(e.path)}" data-n="${escHtml(e.name)}" title="Rename">✎</button>
+          <button class="row-btn act-del danger" data-p="${escHtml(e.path)}" title="Delete">🗑</button>
+        </td>
+      </tr>`;
+    });
+    html += '</tbody></table>';
+    $('content').innerHTML = html;
+
+    $('chk-all').onchange = ev => {
+      selected.clear();
+      if (ev.target.checked) list.forEach(e => selected.add(e.path));
+      $('content').querySelectorAll('.row-chk').forEach(c => c.checked = ev.target.checked);
+      updateSelBar();
+    };
+    $('content').querySelectorAll('th[data-sort]').forEach(th => {
+      th.onclick = () => {
+        const k = th.dataset.sort;
+        if (sortKey === k) sortAsc = !sortAsc; else { sortKey = k; sortAsc = true; }
+        renderEntries();
+      };
+    });
+    $('content').querySelectorAll('.row-chk').forEach(c => {
+      c.onchange = () => {
+        if (c.checked) selected.add(c.dataset.p); else selected.delete(c.dataset.p);
+        updateSelBar();
+      };
+    });
+    $('content').querySelectorAll('.entry-link').forEach(a => {
+      a.onclick = ev => { ev.preventDefault(); openEntry(list[Number(a.dataset.idx)], list); };
+    });
+    $('content').querySelectorAll('.act-ren').forEach(b => {
+      b.onclick = () => renameItem(b.dataset.p, b.dataset.n);
+    });
+    $('content').querySelectorAll('.act-del').forEach(b => {
+      b.onclick = () => deleteItems([b.dataset.p]);
+    });
+  }
+
+  function openEntry(entry, list) {
+    if (entry.is_dir) { navigate(entry.path); return; }
+    const m = entry.mime || '';
+    if (m.startsWith('image/') || m.startsWith('video/') || m.startsWith('audio/') ||
+        m.startsWith('text/') || m === 'application/json') {
+      previewList = list.filter(x => !x.is_dir && x.mime && (
+        x.mime.startsWith('image/') || x.mime.startsWith('video/') || x.mime.startsWith('audio/') ||
+        x.mime.startsWith('text/') || x.mime === 'application/json'
+      ));
+      previewIdx = previewList.findIndex(x => x.path === entry.path);
+      showPreview();
+    } else {
+      window.open('/dl' + encPath(entry.path), '_blank');
+    }
+  }
+
+  async function showPreview() {
+    if (previewIdx < 0 || previewIdx >= previewList.length) return;
+    const e = previewList[previewIdx];
+    const url = '/dl' + encPath(e.path);
+    $('modal-title').textContent = `${e.name} (${fmtBytes(e.size)})`;
+    $('modal-dl').href = url + '?dl=1';
+    $('modal-prev').disabled = previewIdx <= 0;
+    $('modal-next').disabled = previewIdx >= previewList.length - 1;
+    const body = $('modal-body');
+    const m = e.mime || '';
+    if (m.startsWith('image/')) {
+      body.innerHTML = `<img src="${url}" alt="">`;
+    } else if (m.startsWith('video/')) {
+      body.innerHTML = `<video src="${url}" controls autoplay></video>`;
+    } else if (m.startsWith('audio/')) {
+      body.innerHTML = `<audio src="${url}" controls autoplay></audio>`;
+    } else {
+      body.innerHTML = `<pre>Loading text...</pre>`;
+      try {
+        const txt = await (await fetch(url)).text();
+        body.innerHTML = `<pre>${escHtml(txt.slice(0, 200000))}</pre>`;
+      } catch (err) {
+        body.innerHTML = `<pre>Failed to load: ${escHtml(err.message)}</pre>`;
+      }
+    }
+    $('modal').classList.add('show');
+  }
+
+  function closeModal() {
+    $('modal').classList.remove('show');
+    $('modal-body').innerHTML = '';
+  }
+
+  async function renameItem(oldPath, oldName) {
+    const newName = prompt('Rename to:', oldName);
+    if (!newName || newName === oldName) return;
+    const parent = oldPath.slice(0, oldPath.lastIndexOf('/')) || '/';
+    const to = joinPath(parent, newName);
+    const r = await fetch('/api/rename', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ from: oldPath, to })
+    });
+    const d = await r.json();
+    if (d.ok) { toast('Renamed'); navigate(curPath); }
+    else toast('Error: ' + d.error);
+  }
+
+  async function deleteItems(paths) {
+    if (!confirm(`Delete ${paths.length} item(s)? This cannot be undone.`)) return;
+    const r = await fetch('/api/delete', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ paths })
+    });
+    const d = await r.json();
+    toast(`Deleted ${d.deleted || 0} item(s)`);
+    navigate(curPath);
+    refreshInfo();
+  }
+
+  /* ---------- up2k Resumable Chunked Uploader ---------- */
+  function enqueueFiles(items) {
+    for (const it of items) {
+      upQueue.push({
+        file: it.file,
+        relPath: joinPath(curPath, it.rel || it.file.name),
+        sent: 0,
+        total: it.file.size,
+        status: 'queued',
+        resumed: false,
+        id: null,
+        aborted: false,
+      });
+    }
+    renderUploads();
+    if (!upRunning) processUploadQueue();
+  }
+
+  function renderUploads() {
+    const panel = $('up-panel');
+    if (!upQueue.length) { panel.classList.remove('show'); return; }
+    panel.classList.add('show');
+    const done = upQueue.filter(u => u.status === 'done').length;
+    $('up-summary').textContent = `Uploads (${done}/${upQueue.length})`;
+    $('up-list').innerHTML = upQueue.map((u, i) => {
+      const pct = u.total ? Math.round((u.sent / u.total) * 100) : (u.status === 'done' ? 100 : 0);
+      const badge = u.resumed ? ' [RESUMED]' : '';
+      const st = u.status === 'done' ? '✓ done' : u.status === 'error' ? '✕ err' : `${pct}%`;
+      return `<div class="up-item">
+        <div class="up-name" title="${escHtml(u.relPath)}">${escHtml(u.relPath)}${badge}</div>
+        <div class="up-prog ${u.status === 'error' ? 'err' : ''}"><div style="width:${pct}%"></div></div>
+        <div style="text-align:right">${st}</div>
+        <button style="padding:1px 5px;font-size:11px" data-cancel="${i}">✕</button>
+      </div>`;
+    }).join('');
+    $('up-list').querySelectorAll('button[data-cancel]').forEach(b => {
+      b.onclick = () => {
+        const u = upQueue[Number(b.dataset.cancel)];
+        if (u) {
+          u.aborted = true;
+          if (u.id) fetch('/api/upload/cancel?id=' + encodeURIComponent(u.id), { method: 'DELETE' });
+          u.status = 'error';
+          renderUploads();
+        }
+      };
+    });
+  }
+
+  async function processUploadQueue() {
+    upRunning = true;
+    for (const u of upQueue) {
+      if (u.status !== 'queued' || u.aborted) continue;
+      u.status = 'uploading';
+      renderUploads();
+      try {
+        const initRes = await fetch('/api/upload/init', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            path: u.relPath,
+            size: u.total,
+            mtime: Math.floor((u.file.lastModified || Date.now()) / 1000)
+          })
+        });
+        const init = await initRes.json();
+        if (!init.ok) throw new Error(init.error || 'init failed');
+
+        u.id = init.id;
+        u.sent = init.offset || 0;
+        u.resumed = !!init.resumed;
+        const chunkSz = init.chunk_size || 524288;
+        const t0 = performance.now();
+        let bytesThisRun = 0;
+
+        while (u.sent < u.total && !u.aborted) {
+          const end = Math.min(u.total, u.sent + chunkSz);
+          const blob = u.file.slice(u.sent, end);
+          let ok = false;
+          for (let attempt = 0; attempt < 3 && !ok && !u.aborted; attempt++) {
+            try {
+              const r = await fetch(`/api/upload/chunk?id=${encodeURIComponent(u.id)}&offset=${u.sent}`, {
+                method: 'PUT', body: blob
+              });
+              const d = await r.json();
+              if (d.ok) {
+                bytesThisRun += (end - u.sent);
+                u.sent = end;
+                ok = true;
+              }
+            } catch (_) {
+              await new Promise(res => setTimeout(res, 600));
+            }
+          }
+          if (!ok) throw new Error('chunk failed');
+          const dt = (performance.now() - t0) / 1000;
+          if (dt > 0.1) $('up-speed').textContent = fmtBytes(bytesThisRun / dt) + '/s';
+          renderUploads();
+        }
+
+        if (u.aborted) continue;
+
+        const fin = await (await fetch('/api/upload/finish?id=' + encodeURIComponent(u.id), { method: 'POST' })).json();
+        if (!fin.ok) throw new Error(fin.error || 'finish failed');
+        u.status = 'done';
+        u.sent = u.total;
+      } catch (err) {
+        u.status = 'error';
+        toast(`Upload failed (${u.file.name}): ${err.message}`, 4000);
+      }
+      renderUploads();
+    }
+    upRunning = false;
+    $('up-speed').textContent = '';
+    navigate(curPath);
+    refreshInfo();
+  }
+
+  async function collectDropEntries(dt) {
+    const out = [];
+    async function walk(entry, prefix) {
+      if (entry.isFile) {
+        await new Promise(res => entry.file(f => { out.push({ file: f, rel: prefix + f.name }); res(); }));
+      } else if (entry.isDirectory) {
+        const rd = entry.createReader();
+        while (true) {
+          const batch = await new Promise(res => rd.readEntries(res));
+          if (!batch.length) break;
+          for (const child of batch) await walk(child, prefix + entry.name + '/');
+        }
+      }
+    }
+    const items = [...(dt.items || [])];
+    const entriesApi = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    if (entriesApi.length) {
+      for (const e of entriesApi) await walk(e, '');
+    } else {
+      for (const f of dt.files) out.push({ file: f, rel: f.name });
+    }
+    return out;
+  }
+
+  /* ---------- Event Wiring ---------- */
+  $('btn-upload').onclick = () => $('file-picker').click();
+  $('btn-updir').onclick = () => $('dir-picker').click();
+  $('file-picker').onchange = ev => {
+    const list = [...ev.target.files].map(f => ({ file: f, rel: f.name }));
+    if (list.length) enqueueFiles(list);
+    ev.target.value = '';
+  };
+  $('dir-picker').onchange = ev => {
+    const list = [...ev.target.files].map(f => ({ file: f, rel: f.webkitRelativePath || f.name }));
+    if (list.length) enqueueFiles(list);
+    ev.target.value = '';
+  };
+  $('btn-mkdir').onclick = async () => {
+    const name = prompt('New folder name:');
+    if (!name) return;
+    const r = await fetch('/api/mkdir', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ path: joinPath(curPath, name) })
+    });
+    const d = await r.json();
+    if (d.ok) { toast('Folder created'); navigate(curPath); }
+    else toast('Error: ' + d.error);
+  };
+  $('btn-del-sel').onclick = () => deleteItems([...selected]);
+  $('btn-refresh').onclick = () => { navigate(curPath); refreshInfo(); };
+  $('btn-view').onclick = () => {
+    gridMode = !gridMode;
+    $('btn-view').textContent = gridMode ? '☰ List' : '▦ Grid';
+    renderEntries();
+  };
+  $('btn-search').onclick = doSearch;
+  $('filter-input').oninput = () => { if (!searchMode) renderEntries(); };
+  $('filter-input').onkeydown = ev => { if (ev.key === 'Enter') doSearch(); };
+  $('btn-up-clear').onclick = () => {
+    for (let i = upQueue.length - 1; i >= 0; i--) {
+      if (upQueue[i].status !== 'uploading') upQueue.splice(i, 1);
+    }
+    renderUploads();
+  };
+  $('btn-eject').onclick = async () => {
+    if (!confirm('Safely unmount the USB HDD so you can unplug it?')) return;
+    await fetch('/api/eject', { method: 'POST' });
+    toast('USB HDD safely ejected. You may unplug it now.');
+    setTimeout(() => { refreshInfo(); navigate('/'); }, 600);
+  };
+
+  $('modal-close').onclick = closeModal;
+  $('modal').onclick = ev => { if (ev.target === $('modal')) closeModal(); };
+  $('modal-prev').onclick = () => { if (previewIdx > 0) { previewIdx--; showPreview(); } };
+  $('modal-next').onclick = () => { if (previewIdx < previewList.length - 1) { previewIdx++; showPreview(); } };
+
+  let dragDepth = 0;
+  window.addEventListener('dragenter', ev => { ev.preventDefault(); dragDepth++; $('drop-overlay').classList.add('show'); });
+  window.addEventListener('dragover', ev => ev.preventDefault());
+  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop-overlay').classList.remove('show'); } });
+  window.addEventListener('drop', async ev => {
+    ev.preventDefault(); dragDepth = 0; $('drop-overlay').classList.remove('show');
+    const items = await collectDropEntries(ev.dataTransfer);
+    if (items.length) enqueueFiles(items);
+  });
+
+  window.addEventListener('keydown', ev => {
+    if (ev.target.tagName === 'INPUT') {
+      if (ev.key === 'Escape') ev.target.blur();
+      return;
+    }
+    if ($('modal').classList.contains('show')) {
+      if (ev.key === 'Escape') closeModal();
+      else if (ev.key === 'ArrowLeft' && previewIdx > 0) { previewIdx--; showPreview(); }
+      else if (ev.key === 'ArrowRight' && previewIdx < previewList.length - 1) { previewIdx++; showPreview(); }
+      return;
+    }
+    if (ev.key === '/') { ev.preventDefault(); $('filter-input').focus(); }
+    else if (ev.key === 'u') $('file-picker').click();
+    else if (ev.key === 'n') $('btn-mkdir').click();
+  });
+
+  window.addEventListener('hashchange', () => {
+    const p = decodeURIComponent(location.hash.replace(/^#/, '') || '/');
+    if (p !== curPath) navigate(p);
+  });
+
+  const initPath = decodeURIComponent(location.hash.replace(/^#/, '') || '/');
+  refreshInfo();
+  navigate(initPath);
+  setInterval(refreshInfo, 10000);
+})();
+</script>
+</body>
+</html>

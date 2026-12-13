@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wi-Fi Admin // esp32-p4 copyparty</title>
+<style>
+:root{
+  --bg:#121318;--bg2:#1a1c24;--bg3:#232633;--bd:#2e3244;
+  --fg:#e6e8f0;--fg2:#9aa0b8;--acc:#f5a623;--acc2:#4cc9f0;
+  --ok:#4ade80;--err:#f87171;--warn:#fbbf24;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);min-height:100vh}
+header{
+  background:var(--bg2);border-bottom:1px solid var(--bd);padding:12px 18px;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+}
+.brand{font-family:var(--mono);font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+.tag{background:var(--acc);color:#111;padding:2px 7px;border-radius:4px;font-size:11px}
+main{max-width:760px;margin:22px auto;padding:0 16px 60px}
+.card{
+  background:var(--bg2);border:1px solid var(--bd);border-radius:10px;padding:18px;margin-bottom:16px;
+}
+h2{margin:0 0 12px;font-size:15px;font-family:var(--mono);color:var(--acc2)}
+label{display:block;font-size:12px;color:var(--fg2);margin:10px 0 4px}
+input[type=text],input[type=password],input[type=number],select{
+  width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--fg);
+  border-radius:6px;padding:8px 10px;font:inherit;outline:none;
+}
+input:focus,select:focus{border-color:var(--acc2)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:600px){.row{grid-template-columns:1fr}}
+button{
+  background:var(--bg3);border:1px solid var(--bd);color:var(--fg);padding:8px 14px;
+  border-radius:6px;cursor:pointer;font:inherit;display:inline-flex;align-items:center;gap:6px;
+}
+button:hover{background:#2d3142}
+button.primary{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+button.primary:hover{background:#ffba42}
+button.danger{color:var(--err);border-color:#5b2b32}
+button.danger:hover{background:#3b1d22}
+.chk{display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer;font-size:13px}
+.chk input{width:auto}
+.grid-stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.stat{background:var(--bg3);border:1px solid var(--bd);border-radius:8px;padding:10px;font-family:var(--mono);font-size:12px}
+.stat .k{color:var(--fg2);font-size:11px}
+.stat .v{margin-top:3px;font-weight:600}
+.scan-list{
+  margin-top:10px;border:1px solid var(--bd);border-radius:6px;max-height:190px;overflow-y:auto;
+  display:none;
+}
+.scan-list.show{display:block}
+.scan-item{
+  padding:7px 10px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;
+  cursor:pointer;font-family:var(--mono);font-size:12px;
+}
+.scan-item:hover{background:var(--bg3)}
+.scan-item:last-child{border-bottom:none}
+.msg{padding:10px 12px;border-radius:6px;margin-bottom:12px;font-size:13px;display:none}
+.msg.show{display:block}
+.msg.ok{background:#122b1d;border:1px solid #22543d;color:var(--ok)}
+.msg.err{background:#2f1519;border:1px solid #63222b;color:var(--err)}
+.msg.warn{background:#2c2310;border:1px solid #664d16;color:var(--warn)}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>copyparty</span>
+    <span class="tag">WI-FI ADMIN</span>
+  </div>
+  <div style="display:flex;gap:8px">
+    <a href="/"><button>← Files</button></a>
+    <button id="btn-logout" class="hide">Log out</button>
+  </div>
+</header>
+
+<main>
+  <div id="banner" class="msg"></div>
+
+  <!-- Login Card -->
+  <div id="login-card" class="card">
+    <h2>Admin Authentication</h2>
+    <p style="color:var(--fg2);margin:0 0 12px;font-size:13px">
+      Enter the Wi-Fi Admin password to configure ESP32-P4-NANO networking (ESP32-C6 over SDIO).
+      Default initial password is <code>copyparty</code>.
+    </p>
+    <form id="login-form">
+      <label for="login-pass">Admin Password</label>
+      <input type="password" id="login-pass" autocomplete="current-password" required autofocus>
+      <div class="actions">
+        <button type="submit" class="primary">Unlock Settings</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Authenticated Panel -->
+  <div id="admin-panel" class="hide">
+    <div id="default-pw-warn" class="msg warn">
+      You are using the default admin password. Change it below to secure Wi-Fi settings!
+    </div>
+
+    <div class="card">
+      <h2>Live Network Status</h2>
+      <div class="grid-stat">
+        <div class="stat"><div class="k">ETHERNET</div><div class="v" id="st-eth">—</div></div>
+        <div class="stat"><div class="k">WI-FI CLIENT (STA)</div><div class="v" id="st-sta">—</div></div>
+        <div class="stat"><div class="k">WI-FI AP</div><div class="v" id="st-ap">—</div></div>
+        <div class="stat"><div class="k">CAPTIVE PORTAL</div><div class="v" id="st-cap">—</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Wi-Fi Mode &amp; Credentials</h2>
+      <label for="mode">Operating Mode</label>
+      <select id="mode">
+        <option value="sta">Connect to Existing Wi-Fi Router (STA)</option>
+        <option value="ap">Permanent Standalone Wi-Fi AP (Captive Portal / Direct Access)</option>
+        <option value="apsta">Dual Mode: Router (STA) + Permanent AP</option>
+        <option value="off">Wi-Fi Disabled (Ethernet Only)</option>
+      </select>
+
+      <div id="sec-sta">
+        <div style="display:flex;align-items:flex-end;gap:8px;margin-top:8px">
+          <div style="flex:1">
+            <label for="sta-ssid">Router Wi-Fi SSID</label>
+            <input type="text" id="sta-ssid" maxlength="32" placeholder="MyHomeWiFi">
+          </div>
+          <button type="button" id="btn-scan">📡 Scan</button>
+        </div>
+        <div id="scan-list" class="scan-list"></div>
+
+        <label for="sta-pass">Router Wi-Fi Password <span id="sta-pass-hint" style="color:var(--acc2)"></span></label>
+        <input type="password" id="sta-pass" maxlength="64" placeholder="Leave blank to keep saved password">
+        <label class="chk"><input type="checkbox" id="clr-sta-pass"> Open network (clear STA password)</label>
+      </div>
+
+      <div id="sec-ap" style="margin-top:12px">
+        <div class="row">
+          <div>
+            <label for="ap-ssid">Access Point SSID</label>
+            <input type="text" id="ap-ssid" maxlength="32" placeholder="Copyparty-P4">
+          </div>
+          <div>
+            <label for="ap-ch">Wi-Fi Channel (1–13)</label>
+            <input type="number" id="ap-ch" min="1" max="13" value="6">
+          </div>
+        </div>
+        <label for="ap-pass">AP WPA2 Password (min 8 chars) <span id="ap-pass-hint" style="color:var(--acc2)"></span></label>
+        <input type="password" id="ap-pass" maxlength="64" placeholder="Leave blank to keep saved password">
+        <label class="chk"><input type="checkbox" id="clr-ap-pass"> Open AP (no Wi-Fi password)</label>
+        <label class="chk">
+          <input type="checkbox" id="ap-captive" checked>
+          Enable Captive Portal DNS (clients auto-open Copyparty at 192.168.4.1)
+        </label>
+      </div>
+
+      <div class="actions">
+        <button id="btn-save" class="primary">💾 Save &amp; Apply Wi-Fi</button>
+        <button id="btn-refresh">↻ Refresh Status</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Admin Password &amp; Recovery</h2>
+      <div class="row">
+        <div>
+          <label for="cur-pw">Current Admin Password</label>
+          <input type="password" id="cur-pw" autocomplete="current-password">
+        </div>
+        <div>
+          <label for="new-pw">New Admin Password (min 4 chars)</label>
+          <input type="password" id="new-pw" autocomplete="new-password">
+        </div>
+      </div>
+      <div class="actions">
+        <button id="btn-pw">🔑 Update Admin Password</button>
+        <button id="btn-reset" class="danger">⚠ Factory Reset Wi-Fi</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  function showMsg(text, kind = 'ok') {
+    const b = $('banner');
+    b.textContent = text;
+    b.className = `msg show ${kind}`;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function updateVisibility() {
+    const m = $('mode').value;
+    $('sec-sta').style.display = (m === 'sta' || m === 'apsta') ? 'block' : 'none';
+    $('sec-ap').style.display = (m === 'ap' || m === 'apsta') ? 'block' : 'none';
+  }
+
+  async function loadConfig() {
+    const r = await fetch('/api/wifi/config');
+    if (r.status === 401) {
+      $('login-card').classList.remove('hide');
+      $('admin-panel').classList.add('hide');
+      $('btn-logout').classList.add('hide');
+      return;
+    }
+    const d = await r.json();
+    if (!d.ok) { showMsg(d.error || 'Failed to load', 'err'); return; }
+
+    $('login-card').classList.add('hide');
+    $('admin-panel').classList.remove('hide');
+    $('btn-logout').classList.remove('hide');
+    $('default-pw-warn').classList.toggle('show', !!d.default_password);
+
+    const c = d.config;
+    $('mode').value = (c.mode === 'setup_ap') ? 'sta' : c.mode;
+    $('sta-ssid').value = c.sta_ssid || '';
+    $('sta-pass').value = '';
+    $('clr-sta-pass').checked = false;
+    $('sta-pass-hint').textContent = c.has_sta_pass ? '(saved)' : '(none)';
+
+    $('ap-ssid').value = c.ap_ssid || 'Copyparty-P4';
+    $('ap-pass').value = '';
+    $('clr-ap-pass').checked = false;
+    $('ap-pass-hint').textContent = c.has_ap_pass ? '(saved)' : '(open)';
+    $('ap-ch').value = c.ap_channel || 6;
+    $('ap-captive').checked = !!c.ap_captive;
+
+    const s = d.status;
+    $('st-eth').textContent = s.eth_ip ? s.eth_ip : (s.eth_link ? 'Link Up (DHCP...)' : 'Disconnected');
+    $('st-sta').textContent = s.sta_ip ? `${s.sta_ip} (${s.sta_rssi} dBm)` : (s.sta_connected ? 'DHCP...' : 'Disconnected');
+    $('st-ap').textContent = s.ap_active ? `${s.ap_ip} (${s.ap_clients} clients)` : 'Off';
+    $('st-cap').textContent = s.captive_active ? (s.fallback_ap ? 'Fallback Setup' : 'Active') : 'Off';
+
+    updateVisibility();
+  }
+
+  $('login-form').onsubmit = async ev => {
+    ev.preventDefault();
+    const r = await fetch('/api/wifi/login', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ password: $('login-pass').value })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      $('login-pass').value = '';
+      $('banner').className = 'msg';
+      loadConfig();
+    } else {
+      showMsg(d.error || 'Login failed', 'err');
+    }
+  };
+
+  $('btn-logout').onclick = async () => {
+    await fetch('/api/wifi/logout', { method: 'POST' });
+    loadConfig();
+  };
+
+  $('mode').onchange = updateVisibility;
+  $('btn-refresh').onclick = loadConfig;
+
+  $('btn-scan').onclick = async () => {
+    const list = $('scan-list');
+    list.innerHTML = '<div class="scan-item">Scanning nearby networks...</div>';
+    list.classList.add('show');
+    try {
+      const r = await fetch('/api/wifi/scan');
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Scan failed');
+      if (!d.networks.length) {
+        list.innerHTML = '<div class="scan-item">No networks found</div>';
+        return;
+      }
+      list.innerHTML = d.networks.map(n =>
+        `<div class="scan-item" data-ssid="${n.ssid.replace(/"/g,'&quot;')}">
+          <span>${n.open ? '🔓' : '🔒'} ${n.ssid}</span>
+          <span>ch ${n.ch} · ${n.rssi} dBm</span>
+        </div>`
+      ).join('');
+      list.querySelectorAll('.scan-item').forEach(el => {
+        el.onclick = () => { $('sta-ssid').value = el.dataset.ssid; list.classList.remove('show'); };
+      });
+    } catch (e) {
+      list.innerHTML = `<div class="scan-item">${e.message}</div>`;
+    }
+  };
+
+  $('btn-save').onclick = async () => {
+    const payload = {
+      mode: $('mode').value,
+      sta_ssid: $('sta-ssid').value.trim(),
+      sta_pass: $('sta-pass').value,
+      clear_sta_pass: $('clr-sta-pass').checked,
+      ap_ssid: $('ap-ssid').value.trim(),
+      ap_pass: $('ap-pass').value,
+      clear_ap_pass: $('clr-ap-pass').checked,
+      ap_channel: Number($('ap-ch').value) || 6,
+      ap_captive: $('ap-captive').checked,
+    };
+    const r = await fetch('/api/wifi/save', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (d.ok) {
+      showMsg('Wi-Fi settings saved! Applying new Wi-Fi mode now — reconnect to your configured network or AP.', 'ok');
+      setTimeout(loadConfig, 3500);
+    } else {
+      showMsg(d.error || 'Save failed', 'err');
+    }
+  };
+
+  $('btn-pw').onclick = async () => {
+    const r = await fetch('/api/wifi/password', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ current_password: $('cur-pw').value, new_password: $('new-pw').value })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      $('cur-pw').value = ''; $('new-pw').value = '';
+      showMsg('Admin password updated. Please log in with your new password.', 'ok');
+      loadConfig();
+    } else {
+      showMsg(d.error || 'Password change failed', 'err');
+    }
+  };
+
+  $('btn-reset').onclick = async () => {
+    if (!confirm('Reset Wi-Fi settings and admin password back to factory defaults?')) return;
+    const r = await fetch('/api/wifi/reset', { method: 'POST' });
+    const d = await r.json();
+    if (d.ok) {
+      showMsg('Factory reset triggered. Connect to the Setup AP to reconfigure.', 'warn');
+    } else {
+      showMsg(d.error || 'Reset failed', 'err');
+    }
+  };
+
+  loadConfig();
+})();
+</script>
+</body>
+</html>

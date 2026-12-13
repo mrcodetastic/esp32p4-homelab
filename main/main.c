@@ -1,0 +1,46 @@
+#include <stdio.h>
+
+#include "sdkconfig.h"
+#include "esp_chip_info.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "nvs_flash.h"
+
+#include "http_server.h"
+#include "net_manager.h"
+#include "usb_storage.h"
+#include "wifi_manager.h"
+
+static const char *TAG = "copyparty";
+
+void app_main(void)
+{
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+    ESP_LOGI(TAG, "==========================================");
+    ESP_LOGI(TAG, "  ESP32-P4-NANO Copyparty File Server");
+    ESP_LOGI(TAG, "  Cores: %d | PSRAM: %.1f MB | Internal: %.0f KB",
+             chip.cores,
+             (double)heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / (1024.0 * 1024.0),
+             (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024.0);
+    ESP_LOGI(TAG, "  Wi-Fi Admin URL: %s", CONFIG_COPYPARTY_WIFI_ADMIN_URL);
+    ESP_LOGI(TAG, "==========================================");
+
+    ESP_ERROR_CHECK(usb_storage_init());
+    ESP_ERROR_CHECK(net_manager_init());
+
+    esp_err_t wifi_err = wifi_manager_init();
+    if (wifi_err != ESP_OK) {
+        ESP_LOGW(TAG, "Wi-Fi (esp-hosted ESP32-C6) init failed (%s); continuing with Ethernet only",
+                 esp_err_to_name(wifi_err));
+    }
+
+    ESP_ERROR_CHECK(copyparty_httpd_start());
+}
