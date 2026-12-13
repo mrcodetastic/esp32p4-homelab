@@ -1,6 +1,7 @@
 #include "jf_discovery.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -64,15 +65,17 @@ static void discovery_task(void *arg)
                          (wifi.sta_ip[0] ? wifi.sta_ip :
                           (wifi.ap_active ? wifi.ap_ip : "192.168.4.1"));
 
-        jf_config_t cfg;
-        jf_catalog_get_config(&cfg);
-        uint16_t port = cfg.port ? cfg.port : CONFIG_COPYPARTY_JELLYFIN_PORT;
-        const char *name = cfg.server_name[0] ? cfg.server_name : CONFIG_COPYPARTY_JELLYFIN_SERVER_NAME;
+        jf_config_t *cfg = malloc(sizeof(jf_config_t));
+        if (!cfg) continue;
+        jf_catalog_get_config(cfg);
+        uint16_t port = cfg->port ? cfg->port : CONFIG_COPYPARTY_JELLYFIN_PORT;
+        const char *name = cfg->server_name[0] ? cfg->server_name : CONFIG_COPYPARTY_JELLYFIN_SERVER_NAME;
 
         char tx[256];
         snprintf(tx, sizeof(tx),
                  "{\"Address\":\"http://%s:%u\",\"Id\":\"%s\",\"Name\":\"%s\"}",
-                 ip, (unsigned)port, cfg.server_id, name);
+                 ip, (unsigned)port, cfg->server_id, name);
+        free(cfg);
 
         sendto(sock, tx, strlen(tx), 0, (struct sockaddr *)&cli, cli_len);
     }
@@ -80,7 +83,7 @@ static void discovery_task(void *arg)
 
 esp_err_t jf_discovery_start(void)
 {
-    if (xTaskCreate(discovery_task, "jf_disc", 3072, NULL, 3, NULL) != pdPASS) {
+    if (xTaskCreate(discovery_task, "jf_disc", 4096, NULL, 3, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
