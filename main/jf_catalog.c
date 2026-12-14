@@ -452,6 +452,7 @@ esp_err_t jf_catalog_init(void)
     if (!s_lock || !s_items) {
         return ESP_ERR_NO_MEM;
     }
+    jf_config_fill_defaults(&s_cfg);
     return ESP_OK;
 }
 

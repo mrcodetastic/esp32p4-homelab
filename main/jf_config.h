@@ -30,9 +30,12 @@ typedef struct {
     char id[33];
 } jf_user_cfg_t;
 
+#define JF_DEFAULT_SERVER_VERSION "10.11.0"
+
 typedef struct {
     char server_name[64];
     char server_id[33];
+    char server_version[16];
     uint16_t port;
     char tmdb_api_key[96];
     bool scrape_online;
@@ -41,6 +44,12 @@ typedef struct {
     jf_library_cfg_t libraries[JF_MAX_LIBRARIES];
     int library_count;
 } jf_config_t;
+
+/**
+ * @brief Populate a jf_config_t with valid default server identity, user, and libraries.
+ *        Safe to call at boot before any USB/SD storage is mounted.
+ */
+void jf_config_fill_defaults(jf_config_t *cfg);
 
 /**
  * @brief Load 0:/config/jellyfin.json from USB storage, creating a default file if missing.

@@ -52,7 +52,7 @@ static jf_library_type_t parse_lib_type(const char *s)
     return JF_LIB_MOVIES;
 }
 
-static void fill_default_config(jf_config_t *cfg)
+void jf_config_fill_defaults(jf_config_t *cfg)
 {
     memset(cfg, 0, sizeof(*cfg));
 #ifdef CONFIG_COPYPARTY_JELLYFIN_SERVER_NAME
@@ -60,6 +60,7 @@ static void fill_default_config(jf_config_t *cfg)
 #else
     strlcpy(cfg->server_name, "ESP32-P4 Jellyfin", sizeof(cfg->server_name));
 #endif
+    strlcpy(cfg->server_version, JF_DEFAULT_SERVER_VERSION, sizeof(cfg->server_version));
 #ifdef CONFIG_COPYPARTY_JELLYFIN_PORT
     cfg->port = CONFIG_COPYPARTY_JELLYFIN_PORT;
 #else
@@ -80,7 +81,9 @@ static void fill_default_config(jf_config_t *cfg)
     jf_make_id("user:family", cfg->users[0].id);
 
     char vol_name[12] = "usb0";
-    storage_get_config_vol_name(vol_name, sizeof(vol_name));
+    if (usb_storage_is_mounted()) {
+        storage_get_config_vol_name(vol_name, sizeof(vol_name));
+    }
     cfg->library_count = 3;
     strlcpy(cfg->libraries[0].name, "Movies", sizeof(cfg->libraries[0].name));
     snprintf(cfg->libraries[0].path, sizeof(cfg->libraries[0].path), "/%s/media/movies", vol_name);
@@ -145,7 +148,7 @@ static void write_default_json_file(const jf_config_t *cfg)
 esp_err_t jf_config_load_or_create(jf_config_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
-    fill_default_config(out);
+    jf_config_fill_defaults(out);
 
     char cfg_path[64];
     if (!storage_config_path("jellyfin.json", cfg_path, sizeof(cfg_path))) return ESP_OK;
@@ -190,6 +193,10 @@ esp_err_t jf_config_load_or_create(jf_config_t *out)
     const cJSON *j_name = cJSON_GetObjectItem(root, "server_name");
     if (cJSON_IsString(j_name) && j_name->valuestring[0]) {
         strlcpy(out->server_name, j_name->valuestring, sizeof(out->server_name));
+    }
+    const cJSON *j_ver = cJSON_GetObjectItem(root, "server_version");
+    if (cJSON_IsString(j_ver) && j_ver->valuestring[0]) {
+        strlcpy(out->server_version, j_ver->valuestring, sizeof(out->server_version));
     }
     const cJSON *j_port = cJSON_GetObjectItem(root, "port");
     if (cJSON_IsNumber(j_port) && j_port->valueint > 0 && j_port->valueint <= 65535) {

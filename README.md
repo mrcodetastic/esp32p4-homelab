@@ -8,7 +8,7 @@
 [![Target: ESP32-P4](https://img.shields.io/badge/Target-ESP32--P4--NANO-f5a623?style=flat-square)](#hardware--pinout)
 [![ESP-IDF: v5.5+](https://img.shields.io/badge/ESP--IDF-v5.5%2B-4cc9f0?style=flat-square)](#build--flash)
 [![Filesystem: exFAT / FAT32](https://img.shields.io/badge/USB%20Storage-exFAT%20%7C%20FAT32-4ade80?style=flat-square)](#exfat--large-file-support)
-[![Jellyfin: Direct Play](https://img.shields.io/badge/Jellyfin-Roku%20%26%20Android%20%3A8096-a78bfa?style=flat-square)](#jellyfin-media-server-8096--udp-7359)
+[![Jellyfin: Direct Play](https://img.shields.io/badge/Jellyfin-Roku%20Direct%20Play%20%3A8096-a78bfa?style=flat-square)](#jellyfin-media-server-8096--udp-7359)
 [![AdBlocker: DNS Sinkhole](https://img.shields.io/badge/AdBlocker-UDP%20%3A53%20%2F%20%2Fadblock-f87171?style=flat-square)](#adblocker-dns-sinkhole-udp-53--adblock)
 
 ---
@@ -35,7 +35,7 @@
 | :--- | :--- |
 | **USB High-Speed Storage** | Hot-plug USB Mass Storage (HDD / SSD / flash drive) mounted at `/usb0` with **full exFAT & FAT32** support, GPT & MBR, UTF-8 long filenames, 64-bit file sizes (>4 GB), live capacity bar, and **Safe Eject**. |
 | **Copyparty-Style Web UI (`:80`)** | Zero-CDN, 9.4 KB gzip-embedded dark-mode SPA with List & Grid/Gallery views, sortable columns, recursive search, Image/Video/Audio/Text preview modal, **up2k resumable chunked uploads**, and 64-bit HTTP Range streaming. |
-| **Jellyfin Direct Play (`:8096`)** | Native Jellyfin-compatible API + **UDP `7359` auto-discovery** for **Roku** and **Android** apps. Lightweight MP4/MKV header probing, sidecar `.srt`/`.vtt` subtitles, resume tracking, and background **TMDB / TVMaze** poster scraping. |
+| **Jellyfin Direct Play (`:8096`)** | Minimal Jellyfin-compatible Direct Play REST API + **UDP `7359` auto-discovery** targeted at **Roku** clients (no `jellyfin-web` UI). Lightweight MP4/MKV header probing, sidecar `.srt`/`.vtt` subtitles, resume tracking, and background **TMDB / TVMaze** poster scraping. |
 | **AdBlocker DNS (`UDP :53`)** | Native ESP-IDF refactor of `ESP32_AdBlocker` v5.x unified with the Captive Portal: **262,144-slot PSRAM hash table** (~180k domains), subdomain blocking, 512-entry response cache, USB snapshot restore, and **`/adblock`** dashboard. |
 | **100 Mbps Ethernet + ESP32-C6 Wi-Fi** | Internal EMAC + IP101GRI Ethernet coexisting with onboard **ESP32-C6-MINI-1** (`esp-hosted` 4-bit SDIO): First-Boot Setup AP, Router STA, Permanent Standalone AP (with Captive Portal), or Ethernet-only, secured at **`/wifi-admin`**. |
 | **mDNS & SNTP** | Zero-config access at `http://copyparty.local` plus automatic NTP clock sync for accurate exFAT timestamps. |
@@ -97,7 +97,12 @@ By default (when `/config/copyparty.json` does not exist), all mounted drives ar
 
 ## Jellyfin Media Server (`:8096` + UDP `7359`)
 
-Upload movies and TV shows via Copyparty (`:80`), click **`🎬 ↻`** in the toolbar, and watch them immediately on **Roku** and **Android** Jellyfin apps.
+Upload movies and TV shows via Copyparty (`:80`), click **`🎬 ↻`** in the toolbar, and stream them via Direct Play on the **Jellyfin Roku** channel.
+
+> **Client Scope & Limitations**
+> - **Roku MVP Only (No Web UI):** This firmware implements only the minimal Jellyfin REST API endpoints required for **Roku** Direct Play. No `jellyfin-web` frontend is bundled — visiting `http://<ip>:8096/` in a browser (or hitting unimplemented routes) intentionally returns `404 Not implemented`.
+> - **Official Jellyfin Android Mobile App Not Supported:** Because the official Jellyfin Android phone app is a WebView wrapper that loads `/web/index.html` from the server, it cannot render a UI against this device. For browser playback on phones/PCs, use the built-in **Copyparty Web UI (`:80`)**.
+> - **Plain HTTP Only:** Port `8096` serves plain HTTP (no TLS/HTTPS). Use UDP `7359` auto-discovery on Roku or enter `http://<esp32-ip>:8096` explicitly.
 
 ### Drive Directory Layout
 ```text
@@ -132,7 +137,7 @@ Drive Root (/sd or /usb0../usb3)
   ]
 }
 ```
-- **Direct Play Only (No Transcoding)**: A lightweight MP4 (`moov`) & MKV (`EBML`) header prober extracts real codecs, resolution, and duration so Roku & Android Direct Play without requesting transcoding. (For Roku, use `MP4`/`MKV` with `H.264`/`HEVC` + `AAC`/`AC3`/`EAC3`.)
+- **Direct Play Only (No Transcoding)**: A lightweight MP4 (`moov`) & MKV (`EBML`) header prober extracts real codecs, resolution, and duration so Roku Direct Plays without requesting transcoding. (For Roku, use `MP4`/`MKV` with `H.264`/`HEVC` + `AAC`/`AC3`/`EAC3`.)
 - **Smart Posters & Metadata**: Checks local `poster.jpg`/`folder.jpg`/`fanart.jpg` first; if online, a background task fetches pre-resized `w342`/`w780` artwork from **TMDB** (when `tmdb_api_key` is set) or keyless **TVMaze** for TV shows into `/cache/images/`.
 
 ---
@@ -229,3 +234,4 @@ esp32p4-homelab/
 - **USB HDD doesn't mount**: Mechanical 2.5" drives need 500–900 mA on spin-up — use a powered USB hub or 5V/3A supply, and ensure the drive is formatted as **exFAT** or **FAT32**.
 - **ESP32-C6 `Co-proc [0.0.0]` warning**: Your C6 has older factory `esp-hosted` firmware; use `managed_components/espressif__esp_hosted/examples/host_performs_slave_ota` to update it over SDIO in ~15 seconds.
 - **Roku won't Direct Play a file**: Ensure the video is `H.264` or `HEVC` inside `.mp4`/`.mkv` with `AAC`/`AC3`/`EAC3` audio (Roku does not Direct Play DTS).
+- **`Not implemented` on `http://<ip>:8096` or `parser error = 16` on serial**: Port `8096` is a headless, plain-HTTP Jellyfin Direct Play API for Roku (no `jellyfin-web` UI). `Not implemented` on `/` is expected, and `httpd_parse ... parser error = 16` (`HPE_INVALID_METHOD`) occurs if a client tries HTTPS/TLS against port `8096` — make sure to connect with `http://`.

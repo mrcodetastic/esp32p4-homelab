@@ -705,6 +705,7 @@ static bool has_valid_config_dir(uint8_t pdrv)
 
 int storage_get_config_pdrv(void)
 {
+    if (!s_lock) return -1;
     int chosen = -1;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_sd_info.mounted) {
